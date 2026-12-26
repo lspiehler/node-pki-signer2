@@ -8,6 +8,9 @@ without that being a breaking change.
 - Keys in Azure Key Vault: `{ azureKeyVault: { keyId } }`, the backend `azure-key-vault` and
   `createAzureKeyVaultClient`, for RSA keys and EC keys on P-256, P-384 and P-521
   ([ADR 0010](docs/adr/0010-azure-key-vault.md))
+- `settings.azureKeyVault` gives the client. It needs `@azure/keyvault-keys` 4.11.0 or a later 4.x, a new optional peer
+  dependency
+- Tried with software keys of every size and curve, and with an RSA-2048 and a P-256 key in the HSM of a Premium vault
 
 ## 0.1.0, 2026-12-26
 
