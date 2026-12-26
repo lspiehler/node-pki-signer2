@@ -45,8 +45,8 @@ a request, and needs a credential that is usually made with `@azure/identity`.
   `csr.create` also `Microsoft.KeyVault/vaults/keys/read`.
 - `CloudService.factory` is the whole call now, as Google's takes no argument and Azure's does.
 - The stand-in client in the tests answers as Azure does. `test/live/azure-key-vault.test.ts` checks the real service.
-- Keys in an HSM (Premium vaults, `RSA-HSM` and `EC-HSM`) have the same API and are taken. No live test has signed with one
-  yet.
+- Keys in an HSM (Premium vaults, `RSA-HSM` and `EC-HSM`) have the same API and are taken. The live test passed with
+  an RSA-2048 and a P-256 key in one.
 
 ## Rejected
 
