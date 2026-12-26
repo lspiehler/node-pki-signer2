@@ -1,6 +1,6 @@
-// The client of a cloud key service that has one client for the whole process: its setting is a function that returns
-// it, called each time a key is loaded and only then, so it must return the same client each time. A service whose
-// client belongs to one key doesn't fit these texts.
+// The client of a cloud key service, one for the whole process or for each credential: its setting is a function that
+// returns it, called each time a key is loaded and only then, so it must return the same client each time. A service
+// whose client belongs to one key doesn't fit these texts.
 import { Signer2Error } from './errors.ts';
 import { invalid } from './key-kind.ts';
 import type { Backend } from './signing-key.ts';
@@ -13,7 +13,7 @@ export interface CloudService {
   backend: Backend;
   /** the setting that returns its client, such as 'googleKms' */
   setting: string;
-  /** signer2's function that makes one, such as 'createGoogleKmsClient' */
+  /** the call of signer2's function that makes one, such as 'createGoogleKmsClient()' */
   factory: string;
 }
 
@@ -22,12 +22,12 @@ export function checkClientSetting({ service, setting, factory }: CloudService, 
   if (given !== undefined && typeof given !== 'function') {
     throw invalid(
       step,
-      `settings.${setting} must be a function that returns the ${service} client, such as () => ${factory}()`,
+      `settings.${setting} must be a function that returns the ${service} client, such as () => ${factory}`,
     );
   }
 }
 
-/** The process-wide client, started by the caller's setting where it isn't running yet */
+/** The client, started by the caller's setting where it isn't running yet */
 export async function cloudClient<Client>(
   { service, backend, setting }: CloudService,
   start: (() => Promise<Client>) | undefined,
@@ -39,7 +39,7 @@ export async function cloudClient<Client>(
     throw new Signer2Error(
       'UNSUPPORTED',
       step,
-      `the ${backend} backend needs settings.${setting}, which returns the process-wide ${service} client; give it`,
+      `the ${backend} backend needs settings.${setting}, which returns the ${service} client; give it`,
     );
   }
   try {

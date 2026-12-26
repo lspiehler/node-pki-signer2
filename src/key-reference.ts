@@ -5,6 +5,7 @@
 import { KeyObject } from 'node:crypto';
 import { type KeyReference, type SignatureChoice } from 'node-pki-schema';
 import { checkFields, checkText } from 'node-pki-schema/internal';
+import { azureKeyVaultKeys, type AzureKeyVaultClient, type AzureKeyVaultKey } from './azure-key-vault-key.ts';
 import { Signer2Error, withSigner2Errors } from './errors.ts';
 import { googleKmsKeys, type GoogleKmsClient, type GoogleKmsKey } from './google-kms-key.ts';
 import {
@@ -26,15 +27,16 @@ import { UnusableKey } from './read-public-key.ts';
 import { BACKENDS, type Backend, type SigningKey } from './signing-key.ts';
 
 /** Every kind of key but a PEM, in the order their settings are checked. The checks below follow this list */
-const KEY_KINDS = [pkcs11Keys, googleKmsKeys] as const;
+const KEY_KINDS = [pkcs11Keys, googleKmsKeys, azureKeyVaultKeys] as const;
 
 type Kind = (typeof KEY_KINDS)[number];
 
 /**
  * A private key to sign with: a PEM (node-pki-schema's KeyReference, the one cert3 takes too), a key on a PKCS#11
- * token, or a Google Cloud KMS key version (ADR 0003).
+ * token, or a key version in Google Cloud KMS or Azure Key Vault (ADR 0003).
  */
-export type SignerKeyReference = KeyReference | { pkcs11: Pkcs11Key } | { googleKms: GoogleKmsKey };
+export type SignerKeyReference =
+  KeyReference | { pkcs11: Pkcs11Key } | { googleKms: GoogleKmsKey } | { azureKeyVault: AzureKeyVaultKey };
 
 export interface KeySettings {
   /** the backends that may sign, such as ['openssl-pkcs11'] to keep pkcs11js's long-lived login off a YubiKey; all by default */
@@ -46,6 +48,11 @@ export interface KeySettings {
    * loaded, so it must return the same client each time, as `() => createGoogleKmsClient()` does
    */
   googleKms?: () => Promise<GoogleKmsClient>;
+  /**
+   * returns the Azure Key Vault client, for the azure-key-vault backend. It is called each time a key is loaded, so it
+   * must return the same client each time, as `() => createAzureKeyVaultClient(credential)` does with one credential
+   */
+  azureKeyVault?: () => Promise<AzureKeyVaultClient>;
   /** the openssl binary of the openssl backends; default `openssl` on the PATH */
   openssl?: string;
   /**

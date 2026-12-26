@@ -171,9 +171,9 @@ describe('live: a key on a PKCS#11 token', { skip: uri === '' && 'needs LIVE_PKC
 
   for (const backend of BACKENDS) {
     const operations = {
-      'certificate.sign': (issuer: LiveIssuer) => issuer.sign(key(), settings(backend), mainHash),
-      'csr.create': (issuer: LiveIssuer) => issuer.csr(key(), settings(backend), mainHash),
-      'crl.create': (issuer: LiveIssuer) => issuer.crl(key(), settings(backend), mainHash),
+      'certificate.sign': (issuer: LiveIssuer) => issuer.sign(key(), settings(backend), { hash: mainHash }),
+      'csr.create': (issuer: LiveIssuer) => issuer.csr(key(), settings(backend), { hash: mainHash }),
+      'crl.create': (issuer: LiveIssuer) => issuer.crl(key(), settings(backend), { hash: mainHash }),
     };
     for (const [operation, make] of Object.entries(operations)) {
       signing(
@@ -192,7 +192,7 @@ describe('live: a key on a PKCS#11 token', { skip: uri === '' && 'needs LIVE_PKC
   // what a login lost in between costs: at most one more, and none where the module needs no login
   const oneMoreLogin = async (issuer: LiveIssuer, t: TestContext) => {
     const before = logins;
-    await issuer.sign(key(), settings('pkcs11'), mainHash);
+    await issuer.sign(key(), settings('pkcs11'), { hash: mainHash });
     t.diagnostic(`logins: ${logins - before}`);
     assert.ok(logins - before <= (pin === undefined ? 0 : 1), 'at most one more login');
   };
@@ -226,23 +226,24 @@ describe('live: a key on a PKCS#11 token', { skip: uri === '' && 'needs LIVE_PKC
 
   signing('pkcs11: several signatures with one login', 3, async (issuer, t) => {
     const issued: string[] = [];
-    const issue = () => timed(async () => issued.push(await issuer.issue(key(), settings('pkcs11'), mainHash)));
+    const issue = () =>
+      timed(async () => issued.push(await issuer.issue(key(), settings('pkcs11'), { hash: mainHash })));
     const times = [await issue()];
     const before = logins;
     times.push(await issue(), await issue());
     t.diagnostic(`certificate.sign ms: ${milliseconds(times)}`);
     assert.equal(logins, before, 'no login after the first signature');
-    for (const certificate of issued) await issuer.assertCertificate(certificate, mainHash);
+    for (const certificate of issued) await issuer.assertCertificate(certificate, { hash: mainHash });
   });
 
   signing('pkcs11: signatures at the same time', 3, async (issuer, t) => {
     const before = logins;
-    const issue = () => issuer.issue(key(), settings('pkcs11'), mainHash);
+    const issue = () => issuer.issue(key(), settings('pkcs11'), { hash: mainHash });
     let issued: string[] = [];
     const time = await timed(async () => {
       issued = await Promise.all([issue(), issue(), issue()]);
     });
-    for (const certificate of issued) await issuer.assertCertificate(certificate, mainHash);
+    for (const certificate of issued) await issuer.assertCertificate(certificate, { hash: mainHash });
     t.diagnostic(`three at once ms: ${milliseconds([time])}; logins: ${logins - before}`);
     assert.equal(logins, before, 'no login of their own');
   });
@@ -250,7 +251,7 @@ describe('live: a key on a PKCS#11 token', { skip: uri === '' && 'needs LIVE_PKC
   for (const hash of otherHashes) {
     for (const backend of BACKENDS) {
       signing(`${backend}: certificate.sign with ${hash}`, 1, (issuer) =>
-        once(backend, () => issuer.sign(key(), settings(backend), hash)),
+        once(backend, () => issuer.sign(key(), settings(backend), { hash })),
       );
     }
   }

@@ -35,6 +35,7 @@ import { assertCsrVerifies, assertSameCsr, keyHash } from './compare.ts';
 import { children, element, pemToDer, readTlv, signedParts } from './der.ts';
 import { DIFFERENCES } from './differences.ts';
 import { expectedName, expectedValue, isNaming, type Issue } from './expected-names.ts';
+import { FakeAzureKeyVault } from './fake-azure-key-vault.ts';
 import { FakeGoogleKms } from './fake-google-kms.ts';
 import {
   CHALLENGE_TYPE,
@@ -1255,6 +1256,18 @@ describe('keys on every backend', () => {
         ),
       );
     });
+  });
+
+  test('azure-key-vault, through the stand-in client, with the public key read from the vault', async () => {
+    const vault = new FakeAzureKeyVault();
+    for (const kind of ['RSA-2048', 'EC-P256'] as const) {
+      const key = await testKey(kind);
+      const keyId = vault.add(key);
+      const settings = { azureKeyVault: () => Promise.resolve(vault) };
+      await sameWith({ azureKeyVault: { keyId } }, key, settings);
+      assert.equal(vault.read.at(-1), keyId);
+      assert.equal(vault.requests.at(-1)?.keyId, keyId);
+    }
   });
 
   // a test here that waits on a client that never answers fails instead of hanging

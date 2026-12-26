@@ -57,7 +57,7 @@ const SERVICE: CloudService = {
   service: 'Google Cloud KMS',
   backend: 'google-kms',
   setting: 'googleKms',
-  factory: 'createGoogleKmsClient',
+  factory: 'createGoogleKmsClient()',
 };
 
 /** A Google Cloud KMS key as a kind of key reference */

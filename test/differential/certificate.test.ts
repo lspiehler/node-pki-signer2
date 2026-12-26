@@ -80,6 +80,7 @@ import {
   withoutUndefined,
 } from './inputs.ts';
 import { KEY_IDENTIFIERS } from './key-identifiers.ts';
+import { FakeAzureKeyVault } from './fake-azure-key-vault.ts';
 import { FakeGoogleKms } from './fake-google-kms.ts';
 import { SIGNING_CASES, choiceFor, otherKey, pem, testKey, unusableKeys } from './keys.ts';
 import { damageCaPem } from './ca-pem.ts';
@@ -5374,9 +5375,30 @@ describe('CA keys on every backend', () => {
     assert.deepEqual(kms.requests, [{ name: keyVersion, digest: 'sha256' }]);
   });
 
+  test('azure-key-vault, through the stand-in client', async () => {
+    const vault = new FakeAzureKeyVault();
+    for (const [kind, algorithm, signature] of [
+      ['RSA-2048', 'PS384', { hash: 'sha384', padding: 'pss' }],
+      ['EC-P384', 'ES384', { hash: 'sha384' }],
+    ] as const) {
+      const key = await testKey(kind);
+      const ca = await rootFor(key);
+      const keyId = vault.add(key);
+      const reference = await cert3.sign({ ...options(key, ca, { pem: pem(key) }), signature });
+      const mine = await certificate.sign(
+        { ...options(key, ca, { azureKeyVault: { keyId } }), signature },
+        { backends: ['azure-key-vault'], azureKeyVault: () => Promise.resolve(vault) },
+      );
+      const choice = choiceFor(key, signature);
+      assertMatchesReference(reference.certificate, mine.certificate, createPublicKey(key), choice);
+      assert.deepEqual(vault.requests.at(-1), { keyId, algorithm, bytes: 48 });
+    }
+  });
+
   test('selfSign with a key on a token or in KMS is UNSUPPORTED until signer2 reads their public keys', async () => {
     for (const key of [
       { googleKms: { keyVersion: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1' } },
+      { azureKeyVault: { keyId: `https://v-1.vault.azure.net/keys/ca/${'0'.repeat(32)}` } },
       { pkcs11: { uri: 'pkcs11:token=t;id=%01;type=private', module: '/usr/lib/softhsm/libsofthsm2.so' } },
     ]) {
       await assert.rejects(

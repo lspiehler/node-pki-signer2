@@ -2,11 +2,8 @@
 // refuses (a digest for PQC keys, data for RSA and EC keys, a digest that isn't the key's) and signs
 // a digest the way KMS does, with `openssl pkeyutl` on the digest itself.
 import { createPublicKey, sign, type KeyObject } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { GoogleKmsClient } from '../../src/google-kms-key.ts';
-import { opensslRun } from '../parse/helpers.ts';
+import { signDigest } from './sign-digest.ts';
 
 // the digest each KMS EC key signs; RSA PKCS#1 keys come with SHA-256 or SHA-512
 const ecDigests: Record<string, string> = { prime256v1: 'sha256', secp384r1: 'sha384' };
@@ -17,19 +14,6 @@ export function googleKmsSupports(type: string, curve: string | undefined, hash:
   if (type === 'rsa') return hash === 'sha256' || hash === 'sha512';
   if (type === 'ec') return curve !== undefined && ecDigests[curve] === hash;
   return pqc.has(type) && hash === null;
-}
-
-async function pkeyutlSign(key: KeyObject, hash: string, digest: Uint8Array): Promise<Uint8Array> {
-  const dir = await mkdtemp(join(tmpdir(), 'pki-signer-kms-'));
-  try {
-    await writeFile(join(dir, 'key.pem'), key.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
-    const args = ['pkeyutl', '-sign', '-inkey', join(dir, 'key.pem'), '-pkeyopt', `digest:${hash}`];
-    const { code, stdout, stderr } = await opensslRun(args, digest);
-    if (code !== 0) throw new Error(`3 INVALID_ARGUMENT: ${stderr}`);
-    return new Uint8Array(stdout);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
 }
 
 export class FakeGoogleKms implements GoogleKmsClient {
@@ -66,7 +50,7 @@ export class FakeGoogleKms implements GoogleKmsClient {
     if (!googleKmsSupports(type, key.asymmetricKeyDetails?.namedCurve, hash ?? null)) {
       throw new Error(`3 INVALID_ARGUMENT: the key can't sign ${hash ?? 'data'}`);
     }
-    if (hash && digest) return [{ signature: await pkeyutlSign(key, hash, digest) }] as [{ signature: Uint8Array }];
+    if (hash && digest) return [{ signature: await signDigest(key, hash, digest) }] as [{ signature: Uint8Array }];
     if (!request.data) throw new Error('3 INVALID_ARGUMENT: no data');
     return [{ signature: new Uint8Array(sign(null, request.data, key)) }] as [{ signature: Uint8Array }];
   }

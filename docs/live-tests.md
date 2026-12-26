@@ -1,7 +1,7 @@
 # Live tests
 
 `test/live/` signs with real keys: a key on a PKCS#11 token (a YubiKey, an HSM, a cloud service's PKCS#11 library) and
-a key in Google Cloud KMS. SoftHSM and the stand-in KMS client in the other tests can't prove those. The live tests are
+a key in Google Cloud KMS or Azure Key Vault. SoftHSM and the stand-in clients in the other tests can't prove those. The live tests are
 skipped unless their variables are set, so `npm test` and CI never use hardware or a cloud service.
 
 - **What is signed** - Certificates, CSRs and CRLs of a throwaway issuer certificate that carries the key's public key
@@ -20,6 +20,8 @@ skipped unless their variables are set, so `npm test` and CI never use hardware 
   build it with python3, make and a C++ compiler: `(cd node_modules/pkcs11js && npx node-gyp rebuild)`
 - For Google Cloud KMS, @google-cloud/kms (a development dependency) and Application Default Credentials that may use
   `cloudkms.cryptoKeyVersions.useToSign` and `cloudkms.cryptoKeyVersions.viewPublicKey` on the key
+- For Azure Key Vault, @azure/keyvault-keys and @azure/identity (development dependencies) and a login that may read the
+  key and sign with it
 
 ## A key on a PKCS#11 token
 
@@ -91,18 +93,21 @@ LIVE_PKCS11_ENVIRONMENT=KMS_PKCS11_CONFIG,HOME \
 
 About how long one certificate.sign took, with OpenSSL 3.5.3 and pkcs11-provider 1.0:
 
-| Key                                                      | Backend          | Time          |
-| -------------------------------------------------------- | ---------------- | ------------- |
-| YubiKey, firmware 5.2.4, libykcs11 2.7.1, RSA-2048       | `pkcs11`         | 155 ms        |
-| the same, P-256                                          | `pkcs11`         | 90 ms         |
-| the same, both keys                                      | `openssl-pkcs11` | 6.7 s         |
-| Google Cloud KMS, `RSA_SIGN_PKCS1_2048_SHA256` in an HSM | `google-kms`     | 230 to 420 ms |
-| the same key with libkmsp11 1.8                          | `pkcs11`         | 140 ms        |
-| the same key with libkmsp11 1.8                          | `openssl-pkcs11` | 2 to 3 s      |
+| Key                                                      | Backend           | Time          |
+| -------------------------------------------------------- | ----------------- | ------------- |
+| YubiKey, firmware 5.2.4, libykcs11 2.7.1, RSA-2048       | `pkcs11`          | 155 ms        |
+| the same, P-256                                          | `pkcs11`          | 90 ms         |
+| the same, both keys                                      | `openssl-pkcs11`  | 6.7 s         |
+| Google Cloud KMS, `RSA_SIGN_PKCS1_2048_SHA256` in an HSM | `google-kms`      | 230 to 420 ms |
+| the same key with libkmsp11 1.8                          | `pkcs11`          | 140 ms        |
+| the same key with libkmsp11 1.8                          | `openssl-pkcs11`  | 2 to 3 s      |
+| Azure Key Vault, software keys, RSA and EC               | `azure-key-vault` | 70 to 290 ms  |
 
 - **YubiKey** - Every test, with SHA-256, 384 and 512. The P-256 key signs SHA-384 and SHA-512 digests too.
 - **Google Cloud KMS** - A certificate, a CSR and a CRL with each backend. The cap left out the wrong issuer and latency
   tests of `google-kms`, and the login and parallel tests with libkmsp11.
+- **Azure Key Vault** - Every test, with RSA keys of 2048, 3072 and 4096 bits and EC keys on P-256, P-384 and P-521 in a
+  Standard vault, on 2026-12-26 with @azure/keyvault-keys 4.11.0. No key in an HSM yet.
 - **openssl-pkcs11 on the YubiKey** - Each start of openssl takes about 3.3 seconds there, and one start for each
   operation with a PIN checks that the URI matches one token, unless it has `slot-id`. A certificate or CRL takes two
   starts (6.7 seconds), a CSR four (12.9 seconds), and one fewer each with `slot-id`. Prefer `pkcs11`.
@@ -125,3 +130,18 @@ LIVE_KMS_KEY_VERSION=projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKey
 - **Keys the backend doesn't take yet** - With an `RSA_SIGN_PKCS1_4096_SHA512`, `EC_SIGN_P256_SHA256` or
   `EC_SIGN_P384_SHA384` key the run makes one signature, past the backend's refusal. When it passes, the kind can be
   added to `GOOGLE_KMS_PROVEN` in `src/google-kms-key.ts`.
+
+## A key in Azure Key Vault
+
+```sh
+AZURE_TENANT_ID=… AZURE_CLIENT_ID=… AZURE_CLIENT_CERTIFICATE_PATH=/path/to/login.pem \
+LIVE_AZURE_KEY_ID=https://VAULT.vault.azure.net/keys/NAME/VERSION \
+  node --test --test-reporter=spec test/live/azure-key-vault.test.ts
+```
+
+- **The login** - An app's certificate, or its secret in `AZURE_CLIENT_SECRET`. The test takes it from these variables
+  only, never from an `az login` of the machine.
+- **Signatures** - 9 with an EC key and 19 with an RSA key, which is tried with every hash and padding.
+  `LIVE_AZURE_MAX_SIGNS` is the cap, 20 by default. It counts calls to the client, which can send a call again when Azure
+  is busy.
+- **Several keys** - Runs for different keys can go at the same time.

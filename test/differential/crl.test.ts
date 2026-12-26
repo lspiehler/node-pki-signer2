@@ -22,6 +22,7 @@ import { askable, randomCrl } from './crl-inputs.ts';
 import { children, element, pemToDer, readTlv, signedParts } from './der.ts';
 import { DIFFERENCES } from './differences.ts';
 import { expectedEntries, expectedTbs, generalNames, type Reference } from './expected-crl.ts';
+import { FakeAzureKeyVault } from './fake-azure-key-vault.ts';
 import { FakeGoogleKms } from './fake-google-kms.ts';
 import { opensslMatches } from './issuer-match.ts';
 import { KEY_IDENTIFIERS } from './key-identifiers.ts';
@@ -1536,6 +1537,14 @@ describe('CRLs: CA keys on every backend', () => {
         }
       });
     }
+  });
+
+  test('azure-key-vault, through the stand-in client', async () => {
+    const vault = new FakeAzureKeyVault();
+    const key = await testKey('EC-P256');
+    const keyId = vault.add(key);
+    await sameWith(key, { azureKeyVault: { keyId } }, { azureKeyVault: () => Promise.resolve(vault) });
+    assert.deepEqual(vault.requests, [{ keyId, algorithm: 'ES256', bytes: 32 }]);
   });
 
   test('google-kms, through the stand-in client', async () => {

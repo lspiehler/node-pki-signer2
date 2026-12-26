@@ -26,6 +26,7 @@ hash.
    | `openssl`                  | the same, with `openssl dgst -sign`; PSS arguments as cert3 gives them for the key (below)                   |
    | `pkcs11`, `openssl-pkcs11` | RSA PKCS #1 v1.5 and ECDSA with sha256, sha384 and sha512, what SoftHSM proved                               |
    | `google-kms`               | sha256 with PKCS #1 v1.5 RSA, the one kind tested against Google's service                                   |
+   | `azure-key-vault`          | RSA PKCS #1 v1.5 and PSS, and ECDSA with each curve's own hash (ADR 0010)                                    |
 
    A backend asked for anything else rejects with `UNSUPPORTED` before it signs, and says what to use instead. It
    never falls back silently. The google-kms backend's code still handles ECDSA digests and ML-DSA messages, tested against

@@ -11,6 +11,14 @@ export {
   type GoogleKmsPublicKeyFormat,
 } from './google-kms-key.ts';
 export {
+  createAzureKeyVaultClient,
+  type AzureCredential,
+  type AzureKeyVaultAlgorithm,
+  type AzureKeyVaultClient,
+  type AzureKeyVaultKey,
+  type AzureKeyVaultPublicKey,
+} from './azure-key-vault-key.ts';
+export {
   certificate,
   type Certificates,
   type SelfSignOptions,
