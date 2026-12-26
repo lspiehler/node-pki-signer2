@@ -1,7 +1,7 @@
 {
   "name": "node-pki-signer2",
   "version": "0.1.0",
-  "description": "Native X.509 signing for Node.js: the options and results of node-openssl-cert3, built in-process with node:crypto, PKCS#11 and Google Cloud KMS keys",
+  "description": "Native X.509 signing for Node.js: the options and results of node-openssl-cert3, built in-process with node:crypto, PKCS#11, Google Cloud KMS and Azure Key Vault keys",
   "type": "module",
   "exports": {
     ".": {
@@ -44,6 +44,8 @@
   "author": "Lyas Spiehler",
   "license": "MIT",
   "devDependencies": {
+    "@azure/identity": "4.14.1",
+    "@azure/keyvault-keys": "4.11.0",
     "@eslint/js": "10.0.1",
     "@google-cloud/kms": "6.2.1",
     "@types/node": "24.19.0",
@@ -59,10 +61,14 @@
     "node-pki-schema": "0.3.0"
   },
   "peerDependencies": {
+    "@azure/keyvault-keys": "^4.11.0",
     "@google-cloud/kms": "^6.2.1",
     "pkcs11js": "^2.1.7"
   },
   "peerDependenciesMeta": {
+    "@azure/keyvault-keys": {
+      "optional": true
+    },
     "@google-cloud/kms": {
       "optional": true
     },

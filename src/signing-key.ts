@@ -13,6 +13,8 @@ const NAMES = [
   'openssl-pkcs11',
   // a Google Cloud KMS key version, signed by its API
   'google-kms',
+  // an Azure Key Vault key version, signed by its API
+  'azure-key-vault',
 ] as const;
 
 /** What signs with a key: `software`, `openssl`, `pkcs11`, `openssl-pkcs11` or a cloud key service, such as `google-kms` */

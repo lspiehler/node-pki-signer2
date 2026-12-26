@@ -3,6 +3,12 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## Unreleased
+
+- Keys in Azure Key Vault: `{ azureKeyVault: { keyId } }`, the backend `azure-key-vault` and
+  `createAzureKeyVaultClient`, for RSA keys and EC keys on P-256, P-384 and P-521
+  ([ADR 0010](docs/adr/0010-azure-key-vault.md))
+
 ## 0.1.0, 2026-12-26
 
 The first version on npm, under the MIT licence. It needs Node.js 24.11 or later, and OpenSSL 3.5 or later for the two

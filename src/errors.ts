@@ -7,7 +7,7 @@ import { ERROR_CODES, Refusal, type ErrorCode as SchemaErrorCode } from 'node-pk
  */
 export type ErrorCode =
   | SchemaErrorCode
-  | 'KEY_BACKEND_FAILED' // the key's backend (node:crypto, openssl, a PKCS#11 token, Google Cloud KMS) failed to sign
+  | 'KEY_BACKEND_FAILED' // the key's backend (node:crypto, openssl, a PKCS#11 token, a cloud key service) failed to sign
   | 'SIGNATURE_MISMATCH' // a signature didn't verify with the public key it should belong to
   | 'UNSUPPORTED'; // the key's backend can't sign this way, or a package it needs isn't installed
 

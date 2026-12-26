@@ -2,7 +2,7 @@
 
 Create keys and CSRs, sign certificates and CRLs, and read certificates and CSRs in Node.js, natively: no openssl
 command runs, unless you choose a backend that uses one. The signing key can be a PEM, a key on a PKCS#11 token such as
-a YubiKey or an HSM, or a key in Google Cloud KMS. Options mirror X.509 and errors have codes.
+a YubiKey or an HSM, or a key in Google Cloud KMS or Azure Key Vault. Options mirror X.509 and errors have codes.
 
 It is the native counterpart of [node-openssl-cert3](https://github.com/lspiehler/node-openssl-cert3), which does the
 same with the openssl command line and is the reference. Both take the same options, and the tests sign the same input
@@ -22,6 +22,8 @@ npm install node-pki-signer2
 - **Keys on PKCS#11 tokens** need the token's module (a `.so` or `.dll`) and `npm install pkcs11js`, 2.1.7 or a later
   2.x. pkcs11js is compiled when it is installed, so that needs Python and a C++ compiler
 - **Keys in Google Cloud KMS** need `npm install @google-cloud/kms`, 6.2.1 or a later 6.x
+- **Keys in Azure Key Vault** need `npm install @azure/keyvault-keys @azure/identity`. The first has to be 4.11.0 or a
+  later 4.x
 - **OpenSSL** 3.5 or later is needed only for the backends `openssl` and `openssl-pkcs11`. The first needs bash too, and
   the second [pkcs11-provider](https://github.com/latchset/pkcs11-provider)
 - **Linux and Windows** are tested. macOS isn't. On Windows only PEM keys are tested, and both openssl backends are
@@ -79,20 +81,24 @@ const pem = { pem: privateKey, passphrase }; // passphrase only for an encrypted
 const token = {
   pkcs11: { uri: 'pkcs11:token=My%20CA;id=%01;type=private', pin, module: '/usr/lib/x86_64-linux-gnu/libykcs11.so' },
 };
-const cloud = {
+const google = {
   googleKms: { keyVersion: 'projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY/cryptoKeyVersions/1' },
+};
+const azure = {
+  azureKeyVault: { keyId: 'https://VAULT.vault.azure.net/keys/NAME/0123456789abcdef0123456789abcdef' },
 };
 ```
 
 A backend signs with it. The first in this table that can load the key does, and `settings.backends` limits which may:
 
-| Key              | Backend          | Signs through                       | With                                                                 | Tested on                                                                                              |
-| ---------------- | ---------------- | ----------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| PEM              | `software`       | node:crypto                         | RSA (PKCS #1 v1.5 and PSS), ECDSA, Ed25519, Ed448, ML-DSA, SLH-DSA   | Linux and Windows                                                                                      |
-| PEM              | `openssl`        | `openssl dgst`                      | the same                                                             | Linux. Refused on Windows                                                                              |
-| PKCS#11 token    | `pkcs11`         | pkcs11js                            | RSA with PKCS #1 v1.5, and ECDSA, each with sha256, sha384 or sha512 | SoftHSM, YubiKey, Nitrokey NetHSM's test container, and Google's libkmsp11 with an RSA sha256 key only |
-| PKCS#11 token    | `openssl-pkcs11` | `openssl dgst` with pkcs11-provider | the same                                                             | the same. Refused on Windows                                                                           |
-| Google Cloud KMS | `google-kms`     | its API                             | RSA with PKCS #1 v1.5 and sha256                                     | an `RSA_SIGN_PKCS1_2048_SHA256` key                                                                    |
+| Key              | Backend           | Signs through                       | With                                                                                                                                      | Tested on                                                                                              |
+| ---------------- | ----------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| PEM              | `software`        | node:crypto                         | RSA (PKCS #1 v1.5 and PSS), ECDSA, Ed25519, Ed448, ML-DSA, SLH-DSA                                                                        | Linux and Windows                                                                                      |
+| PEM              | `openssl`         | `openssl dgst`                      | the same                                                                                                                                  | Linux. Refused on Windows                                                                              |
+| PKCS#11 token    | `pkcs11`          | pkcs11js                            | RSA with PKCS #1 v1.5, and ECDSA, each with sha256, sha384 or sha512                                                                      | SoftHSM, YubiKey, Nitrokey NetHSM's test container, and Google's libkmsp11 with an RSA sha256 key only |
+| PKCS#11 token    | `openssl-pkcs11`  | `openssl dgst` with pkcs11-provider | the same                                                                                                                                  | the same. Refused on Windows                                                                           |
+| Google Cloud KMS | `google-kms`      | its API                             | RSA with PKCS #1 v1.5 and sha256                                                                                                          | an `RSA_SIGN_PKCS1_2048_SHA256` key                                                                    |
+| Azure Key Vault  | `azure-key-vault` | its API                             | RSA with PKCS #1 v1.5 or PSS, each with sha256, sha384 or sha512, and ECDSA on P-256 with sha256, P-384 with sha384 and P-521 with sha512 | software keys of all three RSA sizes and curves. Not on Premium HSM keys                               |
 
 Anything else is refused with `UNSUPPORTED` before anything is signed. More kinds are added as they pass a test on a
 real token or service. [docs/live-tests.md](docs/live-tests.md) says how to test yours, and what passed with which
@@ -142,7 +148,7 @@ await sessions.close(); // before the process ends
 import { certificate, createGoogleKmsClient } from 'node-pki-signer2';
 
 const issued = await certificate.sign(
-  { csr, ca: { certificate: caCertificate, key: cloud }, subject, validity, extensions },
+  { csr, ca: { certificate: caCertificate, key: google }, subject, validity, extensions },
   { googleKms: () => createGoogleKmsClient() },
 );
 ```
@@ -153,6 +159,30 @@ const issued = await certificate.sign(
   `cloudkms.cryptoKeyVersions.viewPublicKey`
 - **Cost** - Google bills each signature. A certificate, CSR or CRL is one signature
 
+### Azure Key Vault
+
+```js
+import { ClientCertificateCredential } from '@azure/identity';
+import { certificate, createAzureKeyVaultClient } from 'node-pki-signer2';
+
+const credential = new ClientCertificateCredential(tenantId, clientId, '/path/to/login.pem'); // one, kept
+const issued = await certificate.sign(
+  { csr, ca: { certificate: caCertificate, key: azure }, subject, validity, extensions },
+  { azureKeyVault: () => createAzureKeyVaultClient(credential) },
+);
+```
+
+- **The key** - The key identifier with its version, as the Azure portal and `az keyvault key show` give it. Keys in
+  Managed HSM are refused so far
+- **Credentials** - Any credential of `@azure/identity`. There is one client for each credential object, so keep yours
+  and don't make a new one for each call. `DefaultAzureCredential` also takes an `az login` of the machine, so name the
+  one you mean
+- **Permissions** - `Microsoft.KeyVault/vaults/keys/sign/action`, and for `csr.create`
+  `Microsoft.KeyVault/vaults/keys/read`. The role Key Vault Crypto User has both
+- **EC keys** - Each curve signs with one hash. The default is sha256, so set `signature: { hash: 'sha384' }` for a key on
+  P-384, and `sha512` for P-521
+- **Cost** - Azure bills each request. A certificate, CSR or CRL is one, and the first with a key one or two more
+
 ### Key settings
 
 The second argument of every function that signs, all optional:
@@ -160,8 +190,9 @@ The second argument of every function that signs, all optional:
 - **backends** - The backends that may sign, such as `['pkcs11']`. Default all
 - **pkcs11** - The `Pkcs11Sessions` of the process, for the `pkcs11` backend
 - **googleKms** - A function that returns the Google Cloud KMS client, for the `google-kms` backend
+- **azureKeyVault** - A function that returns the Azure Key Vault client, for the `azure-key-vault` backend
 - **openssl** - The openssl binary, for the two openssl backends. Default `openssl` from the PATH
-- **timeout** - Milliseconds each run of openssl, call to KMS and start of the KMS client may take. Default 30000. A
+- **timeout** - Milliseconds each run of openssl, call to a cloud service and start of its client may take. Default 30000. A
   signature through pkcs11js can't be stopped once it starts
 - **environment** - Variables openssl gets besides `PATH`, such as `SOFTHSM2_CONF` for a module that reads one. It gets
   no others

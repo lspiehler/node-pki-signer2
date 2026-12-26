@@ -14,7 +14,7 @@ that data. Nothing is released yet.
 1. A name for one provider's keys names the provider and its service, everywhere: the backend, the key reference, the
    setting, the exports, the files and the texts of errors. There is no alias for the old names.
 
-   |                                | Google Cloud KMS                  | Azure Key Vault (later)      | AWS KMS (later)      |
+   |                                | Google Cloud KMS                  | Azure Key Vault              | AWS KMS (later)      |
    | ------------------------------ | --------------------------------- | ---------------------------- | -------------------- |
    | key reference and setting      | `googleKms`                       | `azureKeyVault`              | `awsKms`             |
    | backend (`settings.backends`)  | `google-kms`                      | `azure-key-vault`            | `aws-kms`            |

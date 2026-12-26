@@ -36,6 +36,7 @@ const expected = { publicKey, from: 'ca.certificate' };
 const module = '/usr/lib/softhsm/libsofthsm2.so';
 const uri = 'pkcs11:token=ca;id=%01;type=private';
 const keyVersion = 'projects/p/locations/global/keyRings/r/cryptoKeys/ca/cryptoKeyVersions/1';
+const keyId = `https://v-1.vault.azure.net/keys/ca/${'0'.repeat(32)}`;
 
 /** Rejects with INVALID_OPTION (or another code) at this step, with exactly this message after the step */
 function refused(message: string | RegExp, code = 'INVALID_OPTION', step = 'sign certificate') {
@@ -361,7 +362,7 @@ describe('openSigningKey: PKCS#11 keys', () => {
     await assert.rejects(
       open({ pem: keyPem }, { backends: ['hsm'] }),
       refused(
-        'settings.backends must be a list of software, openssl, pkcs11, openssl-pkcs11, google-kms; leave it out to allow them all',
+        'settings.backends must be a list of software, openssl, pkcs11, openssl-pkcs11, google-kms, azure-key-vault; leave it out to allow them all',
       ),
     );
   });
@@ -382,7 +383,7 @@ describe('openSigningKey: Google Cloud KMS keys', () => {
     await assert.rejects(
       open({ googleKms: { keyVersion } }, {}, expected),
       refused(
-        /settings\.googleKms, which returns the process-wide Google Cloud KMS client/,
+        /settings\.googleKms, which returns the Google Cloud KMS client/,
         'UNSUPPORTED',
         'load Google Cloud KMS client',
       ),
@@ -400,7 +401,7 @@ describe('openSigningKey: settings and expected', () => {
       [
         { binpath: '/opt/openssl' },
         undefined,
-        /settings has no option "binpath"; the options are backends, pkcs11, googleKms, openssl, timeout, environment/,
+        /settings has no option "binpath"; the options are backends, pkcs11, googleKms, azureKeyVault, openssl, timeout, environment/,
       ],
       [{ openssl: '' }, undefined, 'settings.openssl must be a non-empty string'],
       [{ openssl: 5 }, undefined, 'settings.openssl must be a non-empty string'],
@@ -443,6 +444,7 @@ describe('openSigningKey: settings and expected', () => {
     ['backends', 'x', /settings\.backends must be a list of/],
     ['pkcs11', 5, /settings\.pkcs11 must be a Pkcs11Sessions/],
     ['googleKms', 5, /settings\.googleKms must be a function/],
+    ['azureKeyVault', 5, /settings\.azureKeyVault must be a function/],
     ['openssl', 5, /settings\.openssl must be a non-empty string/],
     ['timeout', 0, /settings\.timeout must be a whole number/],
     ['environment', 5, /settings\.environment must be a plain object/],
@@ -481,7 +483,14 @@ describe('openSigningKey: settings and expected', () => {
 
   test('every setting is read once and in order, before the first is checked', async () => {
     const names = faults.map(([name]) => name);
-    const right = { timeout: 1000, environment: {}, openssl: 'openssl', googleKms: undefined, backends: ['software'] };
+    const right = {
+      timeout: 1000,
+      environment: {},
+      openssl: 'openssl',
+      googleKms: undefined,
+      azureKeyVault: undefined,
+      backends: ['software'],
+    };
     const reads: string[] = [];
     await open({ pem: keyPem }, counted({ ...right, pkcs11: undefined }, reads));
     assert.deepEqual(reads, names);
@@ -497,6 +506,7 @@ describe('openSigningKey: settings and expected', () => {
         ? []
         : ([['pkcs11', { uri, pin: '1234', module }, { backends: ['openssl-pkcs11'] }]] as const)),
       ['googleKms', { keyVersion }, { googleKms: () => Promise.resolve({}) }],
+      ['azureKeyVault', { keyId }, { azureKeyVault: () => Promise.resolve({}) }],
     ] as const) {
       const reads: string[] = [];
       await open(counted({ [kind]: counted(fields, reads) }, reads), settings, expected);

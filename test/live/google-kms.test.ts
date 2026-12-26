@@ -100,13 +100,13 @@ describe('live: a key in Google Cloud KMS', { skip: keyVersion === '' && 'needs 
     });
   }
 
-  signing('certificate.sign', 'taken', 1, () => issuer.sign(key, settings(), hash));
-  signing('csr.create, with the public key from KMS', 'taken', 1, () => issuer.csr(key, settings(), hash));
-  signing('crl.create', 'taken', 1, () => issuer.crl(key, settings(), hash));
+  signing('certificate.sign', 'taken', 1, () => issuer.sign(key, settings(), { hash }));
+  signing('csr.create, with the public key from KMS', 'taken', 1, () => issuer.csr(key, settings(), { hash }));
+  signing('crl.create', 'taken', 1, () => issuer.crl(key, settings(), { hash }));
 
   signing("refuses a CA certificate whose key isn't the KMS key", 'taken', 1, () =>
     assert.rejects(
-      issuer.issue(key, settings(), hash, issuer.otherCertificate),
+      issuer.issue(key, settings(), { hash }, issuer.otherCertificate),
       rejectsWith('SIGNATURE_MISMATCH', 'verify signature', /check that ca\.key is the key of ca\.certificate/),
     ),
   );
@@ -115,9 +115,9 @@ describe('live: a key in Google Cloud KMS', { skip: keyVersion === '' && 'needs 
     const times: number[] = [];
     const issued: string[] = [];
     for (let i = 0; i < 3; i++) {
-      times.push(await timed(async () => issued.push(await issuer.issue(key, settings(), hash))));
+      times.push(await timed(async () => issued.push(await issuer.issue(key, settings(), { hash }))));
     }
-    for (const certificate of issued) await issuer.assertCertificate(certificate, hash);
+    for (const certificate of issued) await issuer.assertCertificate(certificate, { hash });
     t.diagnostic(`certificate.sign ms: ${milliseconds(times)}`);
     assert.ok(Math.min(...times) < 1000, 'the fastest takes less than a second');
   });
@@ -125,14 +125,14 @@ describe('live: a key in Google Cloud KMS', { skip: keyVersion === '' && 'needs 
   signing('a kind of key the backend refuses signs as it would ask for it', 'not yet', 1, async () => {
     const made = cap.made;
     await assert.rejects(
-      issuer.issue(key, settings(), hash),
+      issuer.issue(key, settings(), { hash }),
       rejectsWith('UNSUPPORTED', 'Google Cloud KMS asymmetricSign'),
     );
     assert.equal(cap.made, made, 'refused without asking KMS');
     const details = { type: publicKey.asymmetricKeyType, details: publicKey.asymmetricKeyDetails ?? {} };
     const choice = chooseSignature('live test', { hash }, details);
     const direct = googleKmsKey(client, keyVersion, publicKey, 'check the key version', TIMEOUT, () => true);
-    await issuer.signDirectly(hash, (tbs) => direct.sign(tbs, choice));
+    await issuer.signDirectly({ hash }, (tbs) => direct.sign(tbs, choice));
   });
 
   test('getPublicKey, and no more signatures than the cap', async (t) => {

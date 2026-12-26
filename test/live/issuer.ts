@@ -15,8 +15,8 @@ import {
   csr,
   type CrlExtension,
   type Extension,
-  type Hash,
   type KeySettings,
+  type SignatureOptions,
   type SignerKeyReference,
   type Subject,
 } from '../../src/index.ts';
@@ -163,7 +163,7 @@ export class LiveIssuer {
     return new LiveIssuer(publicKey, standIn, issuers, leaf, now);
   }
 
-  #certificateOptions(hash: Hash) {
+  #certificateOptions(signature: SignatureOptions) {
     const extensions: Extension[] = [
       { name: 'basicConstraints', ca: false },
       { name: 'subjectKeyIdentifier' },
@@ -178,23 +178,28 @@ export class LiveIssuer {
       serialNumber: '0a1b2c',
       validity: { notBefore: utc(this.#now - 5 * 60 * 1000), notAfter: utc(this.#now + HOUR) },
       extensions,
-      signature: { hash },
+      signature,
     };
   }
 
-  async #cert3Certificate(hash: Hash): Promise<string> {
+  async #cert3Certificate(signature: SignatureOptions): Promise<string> {
     const ca = { certificate: this.otherCertificate, key: { pem: pem(this.#standIn) } };
-    return (await (await this.#cert3).certificate.sign({ ...this.#certificateOptions(hash), ca })).certificate;
+    return (await (await this.#cert3).certificate.sign({ ...this.#certificateOptions(signature), ca })).certificate;
   }
 
   /** certificate.sign alone, from this issuer certificate */
-  issue(key: SignerKeyReference, settings: KeySettings, hash: Hash, from = this.certificate): Promise<string> {
-    const options = { ...this.#certificateOptions(hash), ca: { certificate: from, key } };
+  issue(
+    key: SignerKeyReference,
+    settings: KeySettings,
+    signature: SignatureOptions,
+    from = this.certificate,
+  ): Promise<string> {
+    const options = { ...this.#certificateOptions(signature), ca: { certificate: from, key } };
     return certificate.sign(options, settings).then((issued) => issued.certificate);
   }
 
-  async assertCertificate(issued: string, hash: Hash): Promise<void> {
-    assertSameButSignature(await this.#cert3Certificate(hash), issued, 'CERTIFICATE');
+  async assertCertificate(issued: string, signature: SignatureOptions): Promise<void> {
+    assertSameButSignature(await this.#cert3Certificate(signature), issued, 'CERTIFICATE');
     await withFiles({ 'ca.pem': this.certificate, 'issued.pem': issued }, async (path) => {
       // the issuer certificate isn't self-signed, so it is trusted as it is
       const run = await opensslRun(['verify', '-partial_chain', '-CAfile', path('ca.pem'), path('issued.pem')], '');
@@ -206,25 +211,25 @@ export class LiveIssuer {
   }
 
   /** certificate.sign, checked */
-  async sign(key: SignerKeyReference, settings: KeySettings, hash: Hash): Promise<void> {
-    await this.assertCertificate(await this.issue(key, settings, hash), hash);
+  async sign(key: SignerKeyReference, settings: KeySettings, signature: SignatureOptions): Promise<void> {
+    await this.assertCertificate(await this.issue(key, settings, signature), signature);
   }
 
   /** A certificate whose TBSCertificate cert3 wrote and `sign` signs, for a key certificate.sign doesn't take yet */
-  async signDirectly(hash: Hash, sign: (tbs: Uint8Array) => Promise<Uint8Array>): Promise<void> {
-    const parts = signedParts(pemToDer(await this.#cert3Certificate(hash)));
+  async signDirectly(signature: SignatureOptions, sign: (tbs: Uint8Array) => Promise<Uint8Array>): Promise<void> {
+    const parts = signedParts(pemToDer(await this.#cert3Certificate(signature)));
     const der = Buffer.from(assemble({ ...parts, signature: await sign(parts.tbs) }));
     const lines = der.toString('base64').match(/.{1,64}/g) ?? [];
     await this.assertCertificate(
       ['-----BEGIN CERTIFICATE-----', ...lines, '-----END CERTIFICATE-----', ''].join('\n'),
-      hash,
+      signature,
     );
   }
 
   /** csr.create, checked */
-  async csr(key: SignerKeyReference, settings: KeySettings, hash: Hash): Promise<void> {
+  async csr(key: SignerKeyReference, settings: KeySettings, signature: SignatureOptions): Promise<void> {
     const extensions: Extension[] = [{ name: 'subjectAltName', names: [{ type: 'dns', value: 'live-test.invalid' }] }];
-    const options = { subject: SUBJECT, extensions, signature: { hash } };
+    const options = { subject: SUBJECT, extensions, signature };
     const { csr: theirs } = await (await this.#cert3).csr.create({ ...options, key: { pem: pem(this.#standIn) } });
     const { csr: mine } = await csr.create({ ...options, key }, settings);
     // cert3's holds the stand-in's public key, so the live key's goes in its place: the same length, since the keys
@@ -240,7 +245,7 @@ export class LiveIssuer {
   }
 
   /** crl.create, checked */
-  async crl(key: SignerKeyReference, settings: KeySettings, hash: Hash): Promise<void> {
+  async crl(key: SignerKeyReference, settings: KeySettings, signature: SignatureOptions): Promise<void> {
     const extensions: CrlExtension[] = [{ name: 'authorityKeyIdentifier' }];
     const options = {
       thisUpdate: utc(this.#now - 5 * 60 * 1000),
@@ -250,7 +255,7 @@ export class LiveIssuer {
         { serialNumber: '0a1b2c', revocationDate: utc(this.#now - 10 * 60 * 1000), reason: 'superseded' as const },
       ],
       extensions,
-      signature: { hash },
+      signature,
     };
     const standIn = { certificate: this.otherCertificate, key: { pem: pem(this.#standIn) } };
     const { crl: theirs } = await (await this.#cert3).crl.create({ ...options, ca: standIn });

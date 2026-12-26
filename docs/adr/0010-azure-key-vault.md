@@ -1,0 +1,51 @@
+# ADR 0010: Azure Key Vault keys
+
+Status: accepted, 2026-12-26
+
+## Context
+
+ADR 0009 fixed the names for keys in Azure Key Vault. Azure differs from Google Cloud KMS in ways that decide how the
+backend is built. An application can sign with keys of several customers, each with a credential of its own. Azure ties
+each EC curve to one hash, and gives ECDSA signatures as r and s instead of DER. Its SDK, `@azure/keyvault-keys`, can stop
+a request, and needs a credential that is usually made with `@azure/identity`.
+
+## Decision
+
+1. **The key reference is the key identifier with its version,**
+   `{ azureKeyVault: { keyId: 'https://VAULT.vault.azure.net/keys/NAME/VERSION' } }`. Without a version Azure takes the
+   newest, so a rotated key would stop fitting its CA certificate.
+2. **The host has to be a vault's,** in Azure's public cloud, in China or in Azure Government. The client sends requests
+   to it, so a key reference that comes from a user can't make it call another server. A port, a user name, a query and
+   a fragment are refused too. Managed HSM has hosts of its own and is refused until it is tested.
+3. **The caller gives the credential,** `createAzureKeyVaultClient(credential)`, and gets one client for each credential.
+   Nothing looks for a credential by itself. `DefaultAzureCredential` would also find an `az login` of the machine, which
+   can be another customer's or production. So `@azure/identity` isn't a dependency, not even an optional one: any object
+   with its `getToken` works. `@azure/keyvault-keys` is an optional peer dependency.
+4. **What it signs:** RSA with PKCS #1 v1.5 and PSS, each with sha256, sha384 and sha512, and ECDSA on P-256 with sha256,
+   P-384 with sha384 and P-521 with sha512. All passed the live test. Another hash for a curve is refused with
+   `UNSUPPORTED` and the hash to set, before the client is asked for. The default hash stays sha256 for every key, as in
+   node-openssl-cert3, so a key on P-384 or P-521 needs `signature.hash`.
+5. **The digest is made here,** and one sign request goes out for each signature. The first signature with a key also
+   asks for the key. That is the SDK's doing, and it goes on without it where the credential may only sign. So the
+   client keeps the SDK's object for each key version it signed with. Each signature is verified, as ADR 0002 says.
+6. **Stopping:** `settings.timeout` and the caller's `signal` end the request itself and the SDK's own repeats, not only
+   the wait for them.
+7. **Errors:** Azure's own message is kept, since it names the key, the caller and the missing permission, and the fix
+   follows it. An error from the credential can hold paths and settings, so only Microsoft's error number (`AADSTS…`) is
+   kept.
+
+## Consequences
+
+- A CA whose key only its owner's credential may use needs `Microsoft.KeyVault/vaults/keys/sign/action`, and for
+  `csr.create` also `Microsoft.KeyVault/vaults/keys/read`.
+- `CloudService.factory` is the whole call now, as Google's takes no argument and Azure's does.
+- The stand-in client in the tests answers as Azure does. `test/live/azure-key-vault.test.ts` checks the real service.
+- Keys in an HSM (Premium vaults, `RSA-HSM` and `EC-HSM`) have the same API and are taken. No live test has signed with one
+  yet.
+
+## Rejected
+
+- **Calling the REST API with fetch.** The SDK does the vault's authentication challenge, which checks that the token is
+  for the host that asked for it, and repeats a throttled request.
+- **One client for each key,** which the SDK's `CryptographyClient` is. The setting would need the key as an argument, and
+  every caller a cache.
