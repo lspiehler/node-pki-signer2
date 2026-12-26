@@ -8,7 +8,7 @@ import { createAzureKeyVaultClient, type AzureCredential } from './azure-key-vau
 
 const SDK = `export const calls = [];
 export class CryptographyClient {
-  constructor(keyId, credential) { calls.push(['CryptographyClient', keyId, credential]); }
+  constructor(key, credential) { calls.push(['CryptographyClient', key, credential]); }
   sign(algorithm, digest, options) { calls.push(['sign', algorithm, digest, options]); return Promise.resolve({ result: Buffer.from('signature') }); }
 }
 export class KeyClient {
@@ -44,7 +44,11 @@ test('one client for each credential, a start that failed is tried again, and wh
   for (let i = 0; i < 2; i++) assert.equal(String(await client.sign(keyId, 'RS256', digest, options)), 'signature');
   assert.deepEqual(await client.getPublicKey(keyId, options), { kty: 'RSA' });
   assert.deepEqual(calls, [
-    ['CryptographyClient', keyId, mine],
+    [
+      'CryptographyClient',
+      { id: keyId, name: 'ca-1', properties: { name: 'ca-1', vaultUrl: new URL(keyId).origin } },
+      mine,
+    ],
     ['sign', 'RS256', digest, options],
     ['sign', 'RS256', digest, options],
     ['KeyClient', 'https://v-1.vault.azure.net', mine],

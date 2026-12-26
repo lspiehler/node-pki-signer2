@@ -216,19 +216,19 @@ async function ask<T>(
   signal: AbortSignal | undefined,
   request: (abortSignal: AbortSignal) => Promise<T>,
 ): Promise<T> {
-  const over = new AbortController();
+  const givenUp = new AbortController();
   try {
     return await stoppable(
       step,
-      () => request(over.signal),
+      () => request(givenUp.signal),
       (ms) => `Azure Key Vault didn't answer within ${ms} ms; try again, or raise settings.timeout`,
       timeout,
       signal,
     );
   } catch (error) {
+    // Only here: after an answer the SDK may still renew the credential's token with the request's signal
+    givenUp.abort();
     throw azureKeyVaultFailure(step, error);
-  } finally {
-    over.abort();
   }
 }
 
@@ -246,8 +246,9 @@ function azureKeyVaultFailure(step: string, error: unknown): Signer2Error {
   const { name, message, statusCode } = (error instanceof Error ? error : {}) as Partial<Error> & {
     statusCode?: unknown;
   };
-  // Azure's answers and network errors name the key and the caller, never a credential. Any other error is the
-  // credential's: its message can hold paths and settings, so only Microsoft's error number is kept.
+  // Azure's answers and network errors name the key and the caller, never a credential. Any other error comes from the
+  // credential, or from the SDK as it asks for a token. A credential can be anyone's code, so its message can hold paths
+  // and settings, and only Microsoft's error number is kept.
   if (name === 'RestError') {
     const text = (message ?? '').replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 500);
     const fix = typeof statusCode === 'number' ? FIXES[statusCode] : 'check the network and the name of the vault';
@@ -257,7 +258,7 @@ function azureKeyVaultFailure(step: string, error: unknown): Signer2Error {
   return new Signer2Error(
     'KEY_BACKEND_FAILED',
     step,
-    `the credential gave no access token${number === undefined ? '' : ` (${number})`}; check the credential given to createAzureKeyVaultClient`,
+    `no access token for the vault${number === undefined ? '' : ` (${number})`}; check the credential given to createAzureKeyVaultClient, and that it is of the vault's tenant or may be used for it`,
   );
 }
 
@@ -273,7 +274,7 @@ interface KeyVaultKeys {
     ): Promise<{ key?: AzureKeyVaultPublicKey }>;
   };
   CryptographyClient: new (
-    keyId: string,
+    key: { id: string; name: string; properties: { name: string; vaultUrl: string } },
     credential: AzureCredential,
   ) => {
     sign(algorithm: string, digest: Uint8Array, options: { abortSignal: AbortSignal }): Promise<{ result: Uint8Array }>;
@@ -308,6 +309,16 @@ export function createAzureKeyVaultClient(credential: AzureCredential): Promise<
   return client;
 }
 
+/** A checked key identifier's parts */
+function partsOf(keyId: string): { vault: string; name: string; version: string } {
+  const { origin, pathname } = new URL(keyId);
+  const [, , name = '', version = ''] = pathname.split('/');
+  return { vault: origin, name, version };
+}
+
+/** How many keys a client remembers: key identifiers can come from users, and each remembered one takes about 16 KB */
+const MAX_KEYS = 100;
+
 async function startClient(credential: AzureCredential): Promise<AzureKeyVaultClient> {
   let azure: KeyVaultKeys;
   try {
@@ -320,22 +331,30 @@ async function startClient(credential: AzureCredential): Promise<AzureKeyVaultCl
     );
   }
   const { CryptographyClient, KeyClient } = azure;
-  // One for each key version signed with. The first signature of each asks for the key as well, unless the credential
-  // may not read it, so keeping them saves that request.
+  // The SDK's objects for the keys signed with last. Each keeps its login to the vault, which saves a request.
   const keys = new Map<string, InstanceType<typeof CryptographyClient>>();
+  const keyFor = (keyId: string) => {
+    // Given only the identifier, the SDK reads the key first and from then on refuses by the dates and operations it had
+    // then, also after its owner changed them. Given a key without any, it leaves that to the vault.
+    const { vault, name } = partsOf(keyId);
+    const key =
+      keys.get(keyId) ?? new CryptographyClient({ id: keyId, name, properties: { name, vaultUrl: vault } }, credential);
+    // the one used last goes to the end
+    keys.delete(keyId);
+    keys.set(keyId, key);
+    for (const oldest of keys.keys()) {
+      if (keys.size <= MAX_KEYS) break;
+      keys.delete(oldest);
+    }
+    return key;
+  };
   return {
     async sign(keyId, algorithm, digest, options) {
-      let key = keys.get(keyId);
-      if (key === undefined) {
-        key = new CryptographyClient(keyId, credential);
-        keys.set(keyId, key);
-      }
-      return (await key.sign(algorithm, digest, options)).result;
+      return (await keyFor(keyId).sign(algorithm, digest, options)).result;
     },
     async getPublicKey(keyId, options) {
-      const { origin, pathname } = new URL(keyId);
-      const [, , name = '', version = ''] = pathname.split('/');
-      return (await new KeyClient(origin, credential).getKey(name, { ...options, version })).key ?? {};
+      const { vault, name, version } = partsOf(keyId);
+      return (await new KeyClient(vault, credential).getKey(name, { ...options, version })).key ?? {};
     },
   };
 }

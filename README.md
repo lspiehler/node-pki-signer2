@@ -178,10 +178,11 @@ const issued = await certificate.sign(
   and don't make a new one for each call. `DefaultAzureCredential` also takes an `az login` of the machine, so name the
   one you mean
 - **Permissions** - `Microsoft.KeyVault/vaults/keys/sign/action`, and for `csr.create`
-  `Microsoft.KeyVault/vaults/keys/read`. The role Key Vault Crypto User has both
+  `Microsoft.KeyVault/vaults/keys/read`. The role Key Vault Crypto User has both. In a vault with access policies they
+  are the key permissions Sign and Get
 - **EC keys** - Each curve signs with one hash. The default is sha256, so set `signature: { hash: 'sha384' }` for a key on
   P-384, and `sha512` for P-521
-- **Cost** - Azure bills each request. A certificate, CSR or CRL is one, and the first with a key one or two more
+- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR two
 
 ### Key settings
 

@@ -19,9 +19,9 @@ and node-openssl-cert3 is in `docs/maintainer-notes.md`.
 - Option types, option checks with their refusal texts, the extension order, the limits and the shared error codes live in node-pki-schema, shared with cert3. Change them there, never copy them here. Every operation is wrapped in `withSigner2Errors`, which turns the schema's `Refusal` into a `Signer2Error`.
 - Every key custody is a `SigningKey` backend (`src/signing-key.ts`); building a structure never depends on where the key lives. Every signature from a backend other than `software` is verified against the expected public key before it is returned (ADR 0002).
 - No OpenSSL fallback for whole operations: what signer2 can't do is refused with `UNSUPPORTED`, and the caller uses cert3.
-- Prefer what Node and the libraries already in use provide (`node:crypto`, `pkcs11js`, `@google-cloud/kms`) over custom code. No new runtime dependencies; the only one is
+- Prefer what Node and the libraries already in use provide (`node:crypto`, `pkcs11js`, `@google-cloud/kms`, `@azure/keyvault-keys`) over custom code. No new runtime dependencies; the only one is
   node-pki-schema, pinned to one exact version.
-- Stateless: no files, no caches of keys. The only state allowed is long-lived clients and sessions (the Google Cloud KMS client, PKCS#11 sessions).
+- Stateless: no files, no caches of keys. The only state allowed is long-lived clients and sessions (the Google Cloud KMS client, an Azure Key Vault client for each credential, PKCS#11 sessions).
 - Never mutate the caller's input.
 
 ## Secrets

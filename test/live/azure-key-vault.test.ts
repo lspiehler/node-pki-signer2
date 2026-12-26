@@ -12,7 +12,7 @@
 // each test that needs more than is left is skipped.
 //
 // The key can be a production CA's: issuer.ts says what is signed. Only counts, times and results are printed, and the
-// key's vault and name are taken out of Azure's error messages.
+// key's vault and name, the subscription and the login's ids are taken out of Azure's error messages.
 import assert from 'node:assert/strict';
 import type { KeyObject } from 'node:crypto';
 import { before, describe, test, type TestContext } from 'node:test';
@@ -41,10 +41,15 @@ function withoutName(error: unknown): never {
   if (error instanceof Error) {
     for (const [name, shown] of [
       [hostname, 'VAULT'],
+      [hostname.split('.')[0] ?? hostname, 'VAULT'],
       [pathname.split('/').slice(2).join('/'), 'NAME/VERSION'],
     ] as const) {
       error.message = error.message.replaceAll(name, shown);
     }
+    // a refusal for want of a permission names these too
+    error.message = error.message
+      .replace(/\/subscriptions\/[^\s']+/g, '/subscriptions/…')
+      .replace(/=[\da-f-]{36}/g, '=…');
   }
   throw error;
 }

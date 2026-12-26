@@ -199,13 +199,13 @@ describe('what Azure answers', () => {
     const failed = Object.assign(new Error('invalid_client: AADSTS7000215: Invalid client secret for /secret/login'), {
       name: 'AuthenticationRequiredError',
     });
-    assert.match(await message(failed), /the credential gave no access token \(AADSTS7000215\); check the credential/);
+    assert.match(await message(failed), /no access token for the vault \(AADSTS7000215\); check the credential/);
     assert.doesNotMatch(await message(failed), /secret/);
     for (const other of [new Error('/secret/login'), '/secret/login', undefined, null]) {
       const text = await message(other as Error);
       assert.match(
         text,
-        /the credential gave no access token; check the credential given to createAzureKeyVaultClient$/,
+        /no access token for the vault; check the credential given to createAzureKeyVaultClient, and that it is of the/,
       );
       assert.doesNotMatch(text, /secret/);
     }

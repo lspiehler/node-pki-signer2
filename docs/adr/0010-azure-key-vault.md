@@ -25,13 +25,16 @@ a request, and needs a credential that is usually made with `@azure/identity`.
    P-384 with sha384 and P-521 with sha512. All passed the live test. Another hash for a curve is refused with
    `UNSUPPORTED` and the hash to set, before the client is asked for. The default hash stays sha256 for every key, as in
    node-openssl-cert3, so a key on P-384 or P-521 needs `signature.hash`.
-5. **The digest is made here,** and one sign request goes out for each signature. The first signature with a key also
-   asks for the key. That is the SDK's doing, and it goes on without it where the credential may only sign. So the
-   client keeps the SDK's object for each key version it signed with. Each signature is verified, as ADR 0002 says.
+5. **The digest is made here,** and one sign request goes out for each signature. Each signature is
+   verified, as ADR 0002 says. Given a key identifier, the SDK would read the key before the first signature and from then
+   on refuse by the dates and operations it had then, also after its owner extended it. So it is given a key without
+   any, and only the vault decides. A credential that may only sign is enough. The client keeps the SDK's objects for the
+   100 key versions it signed with last, which hold the login to the vault and nothing of the key.
 6. **Stopping:** `settings.timeout` and the caller's `signal` end the request itself and the SDK's own repeats, not only
    the wait for them.
 7. **Errors:** Azure's own message is kept, since it names the key, the caller and the missing permission, and the fix
-   follows it. An error from the credential can hold paths and settings, so only Microsoft's error number (`AADSTS…`) is
+   follows it. The names can include the caller's application, address and resource
+   group. An error from the credential can hold paths and settings, so only Microsoft's error number (`AADSTS…`) is
    kept.
 
 ## Consequences
