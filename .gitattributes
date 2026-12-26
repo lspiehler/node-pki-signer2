@@ -1,0 +1,2 @@
+# the tests compare bytes, so every system gets the files as they are in git
+* text=auto eol=lf

@@ -1,0 +1,77 @@
+{
+  "name": "node-pki-signer2",
+  "version": "0.1.0",
+  "description": "Native X.509 signing for Node.js: the options and results of node-openssl-cert3, built in-process with node:crypto, PKCS#11 and Google Cloud KMS keys",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint src test",
+    "format": "prettier --write src test scripts",
+    "format:check": "prettier --check src test scripts",
+    "test": "node --test \"src/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "prepare": "npm run build",
+    "prepublishOnly": "node --test src/public-types.test.ts && npm run build && node scripts/check-pack.mjs"
+  },
+  "engines": {
+    "node": ">=24.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lspiehler/node-pki-signer2.git"
+  },
+  "homepage": "https://github.com/lspiehler/node-pki-signer2#readme",
+  "bugs": "https://github.com/lspiehler/node-pki-signer2/issues",
+  "keywords": [
+    "x509",
+    "certificate",
+    "csr",
+    "crl",
+    "pki",
+    "pkcs11",
+    "hsm",
+    "kms"
+  ],
+  "author": "Lyas Spiehler",
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@google-cloud/kms": "6.2.1",
+    "@types/node": "24.19.0",
+    "eslint": "10.11.0",
+    "globals": "17.12.0",
+    "node-openssl-cert3": "0.2.0",
+    "pkcs11js": "2.1.7",
+    "prettier": "3.9.9",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.0"
+  },
+  "dependencies": {
+    "node-pki-schema": "0.3.0"
+  },
+  "peerDependencies": {
+    "@google-cloud/kms": "^6.2.1",
+    "pkcs11js": "^2.1.7"
+  },
+  "peerDependenciesMeta": {
+    "@google-cloud/kms": {
+      "optional": true
+    },
+    "pkcs11js": {
+      "optional": true
+    }
+  },
+  "allowScripts": {
+    "pkcs11js@2.1.7": false,
+    "protobufjs@7.6.6": false
+  }
+}

@@ -1,0 +1,23 @@
+# Changelog
+
+Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
+without that being a breaking change.
+
+## 0.1.0, 2026-12-26
+
+The first version on npm, under the MIT licence. It needs Node.js 24.11 or later, and OpenSSL 3.5 or later for the two
+backends that run openssl.
+
+- Keys: `key.generate` and `key.publicKey`, made with node:crypto
+  ([ADR 0004](docs/adr/0004-keys-made-with-node-crypto.md))
+- Keys to sign with: a PEM, a key on a PKCS#11 token, or a key in Google Cloud KMS, through five backends
+  ([ADR 0002](docs/adr/0002-key-backends.md), [ADR 0003](docs/adr/0003-key-references.md),
+  [ADR 0009](docs/adr/0009-provider-names.md))
+- Certificates: `certificate.sign` for a CSR and `certificate.selfSign`
+  ([ADR 0006](docs/adr/0006-certificates-built-natively.md))
+- CSRs: `csr.create`, for keys on tokens and in KMS too ([ADR 0007](docs/adr/0007-csrs-built-natively.md))
+- CRLs: `crl.create`, with partitioned, delta and indirect CRLs ([ADR 0008](docs/adr/0008-crls-built-natively.md))
+- Reading: `parseCertificate` and `parseCsr` ([ADR 0005](docs/adr/0005-reading-certificates-and-csrs.md))
+- The option types and checks come from [node-pki-schema](https://github.com/lspiehler/node-pki-schema), which
+  node-openssl-cert3 shares, and what an application needs of it is exported here too
+  ([ADR 0001](docs/adr/0001-native-signer-matching-cert3.md))

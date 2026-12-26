@@ -1,0 +1,103 @@
+name: CI
+
+# Changes to documentation alone don't run the tests: no test or build step reads it.
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # GitHub-hosted runners only: a self-hosted one must never run a pull request from a fork
+    # Ubuntu 26.04 has OpenSSL 3.5
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      # SoftHSM and pkcs11-provider for the PKCS#11 backends' tests; python3, make and g++ for building pkcs11js;
+      # git and xz for checkout and setup-node
+      - name: Test tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ca-certificates git xz-utils openssl python3 make g++ softhsm2 pkcs11-provider
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - name: Versions
+        run: |
+          node --version
+          node -p "'bundled OpenSSL ' + process.versions.openssl"
+          openssl version
+      - run: npm ci
+      # package.json denies pkcs11js's install script, so npm ci never needs a C++ compiler; here it is built on
+      # purpose for the PKCS#11 backends' tests, which the Windows job skips, by npm's own node-gyp and nothing else
+      - name: Build pkcs11js
+        working-directory: node_modules/pkcs11js
+        run: node "$(npm prefix -g)/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      # the generated certificate corpora at full size here (ADR 0006); 300 each elsewhere
+      - run: npm test
+        env:
+          SIGNER2_FUZZ_COUNT: 3000
+      - run: npm run build
+      # what a consumer gets: every module and its types, and it installs and works by its name
+      - name: Package holds the build
+        run: node scripts/check-pack.mjs
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    env:
+      # FireDaemon's OpenSSL build for Windows (the project publishes source only). The zip is pinned by its SHA-256,
+      # and openssl.exe must carry FireDaemon's valid Authenticode signature.
+      OPENSSL_ZIP: https://download.firedaemon.com/FireDaemon-OpenSSL/openssl-3.5.9.zip
+      OPENSSL_SHA256: 76da391395be029b44794857b9ff380255e02a0960a98314cd3f6a6816d82696
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - name: OpenSSL 3.5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'openssl.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'openssl'
+          Invoke-WebRequest -UseBasicParsing -Uri $env:OPENSSL_ZIP -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
+          if ($hash -ne $env:OPENSSL_SHA256) { throw "openssl.zip has SHA-256 $hash, expected $env:OPENSSL_SHA256" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          $bin = Join-Path $dir 'x64\bin'
+          $signature = Get-AuthenticodeSignature (Join-Path $bin 'openssl.exe')
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'FireDaemon') {
+            throw "openssl.exe signature: $($signature.Status), $($signature.SignerCertificate.Subject)"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+      - name: Versions
+        run: |
+          node --version
+          openssl version
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # what a consumer gets: every module and its types, and it installs and works by its name
+      - name: Package holds the build
+        run: node scripts/check-pack.mjs
