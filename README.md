@@ -182,7 +182,8 @@ const issued = await certificate.sign(
   are the key permissions Sign and Get
 - **EC keys** - Each curve signs with one hash. The default is sha256, so set `signature: { hash: 'sha384' }` for a key on
   P-384, and `sha512` for P-521
-- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR two
+- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR two. The first signature with a key and
+  each CSR also ask the vault how to log in, which is one more
 
 ### Key settings
 

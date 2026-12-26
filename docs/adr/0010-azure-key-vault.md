@@ -31,7 +31,9 @@ a request, and needs a credential that is usually made with `@azure/identity`.
    any, and only the vault decides. A credential that may only sign is enough. The client keeps the SDK's objects for the
    100 key versions it signed with last, which hold the login to the vault and nothing of the key.
 6. **Stopping:** `settings.timeout` and the caller's `signal` end the request itself and the SDK's own repeats, not only
-   the wait for them.
+   the wait for them. A credential's own request for a token is the exception:
+   those of `@azure/identity` with a certificate or a secret don't take the signal. Such a request may run on for a moment, and
+   its answer is not used to sign.
 7. **Errors:** Azure's own message is kept, since it names the key, the caller and the missing permission, and the fix
    follows it. The names can include the caller's application, address and resource
    group. An error from the credential can hold paths and settings, so only Microsoft's error number (`AADSTS…`) is
