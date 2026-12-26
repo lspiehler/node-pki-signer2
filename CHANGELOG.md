@@ -3,7 +3,7 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
-## Unreleased
+## 0.2.0, 2026-12-26
 
 - Keys in Azure Key Vault: `{ azureKeyVault: { keyId } }`, the backend `azure-key-vault` and
   `createAzureKeyVaultClient`, for RSA keys and EC keys on P-256, P-384 and P-521

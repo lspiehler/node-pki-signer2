@@ -102,12 +102,14 @@ About how long one certificate.sign took, with OpenSSL 3.5.3 and pkcs11-provider
 | the same key with libkmsp11 1.8                          | `pkcs11`          | 140 ms        |
 | the same key with libkmsp11 1.8                          | `openssl-pkcs11`  | 2 to 3 s      |
 | Azure Key Vault, software keys, RSA and EC               | `azure-key-vault` | 70 to 290 ms  |
+| Azure Key Vault, RSA-2048 and P-256 in an HSM            | `azure-key-vault` | 130 to 290 ms |
 
 - **YubiKey** - Every test, with SHA-256, 384 and 512. The P-256 key signs SHA-384 and SHA-512 digests too.
 - **Google Cloud KMS** - A certificate, a CSR and a CRL with each backend. The cap left out the wrong issuer and latency
   tests of `google-kms`, and the login and parallel tests with libkmsp11.
 - **Azure Key Vault** - Every test, with RSA keys of 2048, 3072 and 4096 bits and EC keys on P-256, P-384 and P-521 in a
-  Standard vault, on 2026-12-26 with @azure/keyvault-keys 4.11.0. No key in an HSM yet.
+  Standard vault, and with an RSA-2048 and a P-256 key in the HSM of a Premium vault, on 2026-12-26 with
+  @azure/keyvault-keys 4.11.0.
 - **openssl-pkcs11 on the YubiKey** - Each start of openssl takes about 3.3 seconds there, and one start for each
   operation with a PIN checks that the URI matches one token, unless it has `slot-id`. A certificate or CRL takes two
   starts (6.7 seconds), a CSR four (12.9 seconds), and one fewer each with `slot-id`. Prefer `pkcs11`.
