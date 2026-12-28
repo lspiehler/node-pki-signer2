@@ -3,7 +3,7 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
-## 0.3.0, not released
+## 0.3.0, 2026-12-28
 
 - With node-pki-schema 0.4.0, whose changelog has the whole list. Its two new types, `SignedCertificateTimestamp` and
   `TemplateNameEncoding`, are exported here too

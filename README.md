@@ -375,7 +375,7 @@ const asked = await parseCsr(request.csr); // a secret: it can hold the challeng
 - **Check what was read** - A PEM certificate that starts a line anywhere in the bytes is read, so DER bytes that hold
   one inside can parse as that one. Check that the bytes start with the certificate you mean when that matters
 - **The result** - A `ParsedCertificate` or `ParsedCsr`. `findExtension` finds an extension in it, typed or raw. Each
-  part is typed only when writing it back gives the bytes that were sent, apart from text in a subject or a CSR attribute whose length or tag is written longer than DER allows, which is signed again in DER. Otherwise the smallest
+  part is typed only when it passes its check and writing it back gives the bytes that were sent. Text in a subject, an issuer or a CSR attribute is typed too when its length or tag is written longer than DER allows, and is signed again in DER. An `unstructuredName`, and a challenge password with characters its string type doesn't allow, are signed again in the string type `csr.create` chooses. Otherwise the smallest
   part that holds it comes back raw, as sent: an otherName value as `{ der }`, a general name as `{ type: 'raw', der }`,
   a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A path length without `ca: true` and a usage, policy or TLS feature listed twice are typed, but signing refuses them as options, so sign a result again as the next point says
 - **Signing it again** - `signOptionsFrom` and `csrOptionsFrom` turn a result into options, raw parts included. A
