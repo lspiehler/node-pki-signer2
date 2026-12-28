@@ -13,6 +13,7 @@ import {
 import { ACCESS_METHOD_OIDS, POLICY_QUALIFIER_OIDS } from 'node-pki-schema/internal';
 import { ascii, element, elementOf, integer, oid, sequence } from './der-writer.ts';
 import type { WriteName } from './general-names.ts';
+import { bmpString, utf8String } from './microsoft-and-ocsp.ts';
 import { bitStringContent } from './parse/der.ts';
 
 /** A distribution point or an access description with general names of type N */
@@ -58,7 +59,9 @@ function noticeDer({ explicitText, encoding, organization, noticeNumbers = [] }:
       : [
           encoding === 'visible'
             ? element(0x1a, ascii(explicitText))
-            : element(0x0c, Buffer.from(explicitText, 'utf8')),
+            : encoding === 'bmp'
+              ? bmpString(explicitText)
+              : utf8String(explicitText),
         ];
   return sequence(...reference, ...text);
 }

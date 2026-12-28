@@ -39,7 +39,8 @@ describe('csr.create', () => {
     const keyVersion = 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1';
     const refused: [CreateCsrOptions, KeySettings?][] = [
       [request({ attributes: { challengePassword: `${CHALLENGE}\n` } })],
-      [request({ attributes: { challengePassword: CHALLENGE.repeat(20) } })],
+      [request({ attributes: { challengePassword: CHALLENGE.repeat(2000) } })],
+      [request({ attributes: { challengePassword: `${CHALLENGE}é`, challengePasswordEncoding: 'ia5' } })],
       [request({ attributes: { challengePassword: [CHALLENGE] as unknown as string } })],
       [request({ attributes: { challengePassword: CHALLENGE, other: CHALLENGE } as never })],
       [request({ key: { pem: encrypted, passphrase } })],

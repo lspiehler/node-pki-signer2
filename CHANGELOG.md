@@ -3,6 +3,23 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## 0.3.0, 2026-12-28
+
+- With node-pki-schema 0.4.0, whose changelog has the whole list. Its two new types, `SignedCertificateTimestamp` and
+  `TemplateNameEncoding`, are exported here too
+- New named extensions, issued and read: `microsoftTemplateInformation`, `microsoftTemplateName`,
+  `microsoftApplicationPolicies`, `microsoftSid`, `ocspNoCheck` and `signedCertificateTimestamps` ([ADR 0011](docs/adr/0011-more-parts-typed.md)). A parse result gave
+  them as `{ oid, critical, der }` before, so look them up with `findExtension`
+- **Breaking**: with `ordering: 'recommended'`, the default, those six come after subjectAltName and before other custom
+  extensions, also when they are given as `{ oid, critical, der }`. They kept the order given among the custom ones before
+- **Breaking**: a parse result types a path length without `ca: true`, and a usage, policy or TLS feature listed twice.
+  Signing refuses them as options, so a result's extensions given to signing as they are can be refused where they were
+  der before. `signOptionsFrom` and `csrOptionsFrom` still give them as der
+- A policy notice in a BMPString, `encoding: 'bmp'`, in options and in parse results
+- A challenge password of up to 16,384 bytes, 255 characters before, and `challengePasswordEncoding`, its string type, in
+  options and in what a CSR reads as. A CSR made again keeps the password's string type, unless that type doesn't allow
+  the characters it holds
+
 ## 0.2.0, 2026-12-26
 
 - Keys in Azure Key Vault: `{ azureKeyVault: { keyId } }`, the backend `azure-key-vault` and

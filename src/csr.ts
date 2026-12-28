@@ -1,9 +1,16 @@
 // csr.create: node-openssl-cert3's options, checks and CSR, the CertificationRequestInfo built in-process and signed by
 // the key's backend (ADR 0007).
-import { CSR_ATTRIBUTE_OIDS, type CreateCsrOptions as SchemaCreateCsrOptions, type Subject } from 'node-pki-schema';
 import {
+  CSR_ATTRIBUTE_OIDS,
+  stringValueDer,
+  type CreateCsrOptions as SchemaCreateCsrOptions,
+  type Subject,
+} from 'node-pki-schema';
+import {
+  CSR_ATTRIBUTE_OPTIONS,
   CSR_OPTIONS,
   checkChallengePassword,
+  checkChallengePasswordEncoding,
   checkContent,
   checkFields,
   checkSignatureOptions,
@@ -13,7 +20,7 @@ import {
 } from 'node-pki-schema/internal';
 import { stopIfAborted } from './aborted.ts';
 import { extensionsDer } from './certificate-extensions.ts';
-import { integer, oid, sequence, setOf } from './der-writer.ts';
+import { hex, integer, oid, sequence, setOf } from './der-writer.ts';
 import { withSigner2Errors } from './errors.ts';
 import type { ExpectedKey } from './key-kind.ts';
 import { checkSigningKey, prepareSigningKey, type KeySettings, type SignerKeyReference } from './key-reference.ts';
@@ -47,14 +54,18 @@ type Attributes = NonNullable<SchemaCreateCsrOptions['attributes']>;
 
 /** The attributes, checked with node-pki-schema's checks in node-openssl-cert3's order */
 function checkAttributes(step: string, given: unknown): Attributes {
-  const { challengePassword, unstructuredName } = checkFields(step, 'attributes', given === undefined ? {} : given, [
-    'challengePassword',
-    'unstructuredName',
-  ]);
+  const { challengePassword, challengePasswordEncoding, unstructuredName } = checkFields(
+    step,
+    'attributes',
+    given === undefined ? {} : given,
+    CSR_ATTRIBUTE_OPTIONS,
+  );
   if (challengePassword !== undefined) checkChallengePassword(step, challengePassword);
+  checkChallengePasswordEncoding(step, challengePassword, challengePasswordEncoding);
   if (unstructuredName !== undefined) checkText(step, 'attributes.unstructuredName', unstructuredName);
   return {
     ...(challengePassword === undefined ? {} : { challengePassword }),
+    ...(challengePasswordEncoding === undefined ? {} : { challengePasswordEncoding }),
     ...(unstructuredName === undefined ? {} : { unstructuredName }),
   };
 }
@@ -81,7 +92,16 @@ function requestInfo(step: string, { content, given, attributes }: Parts, { spki
     const type = CSR_ATTRIBUTE_OIDS[name];
     const value = attributes[name];
     if (value === undefined) return [];
-    return [attribute(type, attributeValueDer(step, `attributes.${name}`, { type, value }, stringEncoding))];
+    const path = `attributes.${name}`;
+    const encoding = name === 'challengePassword' ? attributes.challengePasswordEncoding : undefined;
+    return [
+      attribute(
+        type,
+        encoding === undefined
+          ? attributeValueDer(step, path, { type, value }, stringEncoding)
+          : hex(stringValueDer(step, path, encoding, value)),
+      ),
+    ];
   });
   // node-pki-schema refuses an authorityKeyIdentifier in a CSR, so there is no authority to name
   const extensions = extensionsDer(step, content, { subjectPublicKey: bits, authority: undefined });

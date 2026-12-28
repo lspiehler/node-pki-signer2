@@ -299,9 +299,11 @@ const request = await csr.create({
   for another with `encoding: 'utf8' | 'printable' | 'ia5'`
 - **Extensions** - `subjectAltName`, `keyUsage`, `extendedKeyUsage`, `basicConstraints`, `subjectKeyIdentifier`,
   `certificatePolicies`, `crlDistributionPoints`, `authorityInfoAccess`, `tlsFeature`, for a CA `nameConstraints`,
-  `policyConstraints` and `inhibitAnyPolicy`, in certificates `authorityKeyIdentifier`, and any other as
-  `{ oid, critical, der }` with `der` the extnValue's content in hex. Leaving `critical` out keeps the default
-- **Attributes** - `challengePassword` and `unstructuredName`
+  `policyConstraints` and `inhibitAnyPolicy`, in certificates `authorityKeyIdentifier`, Microsoft's
+  `microsoftTemplateInformation`, `microsoftTemplateName`, `microsoftApplicationPolicies` and `microsoftSid`,
+  `ocspNoCheck`, `signedCertificateTimestamps`, and any other as `{ oid, critical, der }` with `der` the extnValue's content in hex. Leaving `critical` out keeps the default
+- **Attributes** - `challengePassword`, at most 16,384 bytes as UTF-8, with its string type in
+  `challengePasswordEncoding` when `stringEncoding` wouldn't choose it, and `unstructuredName`
 - **Signature** - `signature: { hash, padding }`, both optional. `hash` is `sha256`, `sha384` or `sha512`, for RSA and EC
   keys only, and `padding` is `'pkcs1'` (the default) or `'pss'`, for RSA keys only. **The default hash is sha256 for
   every RSA and EC key**, whatever its size or curve, except an RSA-PSS key whose own parameters name another. A key on
@@ -373,9 +375,9 @@ const asked = await parseCsr(request.csr); // a secret: it can hold the challeng
 - **Check what was read** - A PEM certificate that starts a line anywhere in the bytes is read, so DER bytes that hold
   one inside can parse as that one. Check that the bytes start with the certificate you mean when that matters
 - **The result** - A `ParsedCertificate` or `ParsedCsr`. `findExtension` finds an extension in it, typed or raw. Each
-  part is typed only when it passes its check and writing it back gives the bytes that were sent. Otherwise the smallest
+  part is typed only when it passes its check and writing it back gives the bytes that were sent. Text in a subject, an issuer or a CSR attribute is typed too when its length or tag is written longer than DER allows, and is signed again in DER. An `unstructuredName`, and a challenge password with characters its string type doesn't allow, are signed again in the string type `csr.create` chooses. Otherwise the smallest
   part that holds it comes back raw, as sent: an otherName value as `{ der }`, a general name as `{ type: 'raw', der }`,
-  a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`
+  a name value as `{ type, der }`, or the whole extension as `{ oid, critical, der }`. A path length without `ca: true` and a usage, policy or TLS feature listed twice are typed, but signing refuses them as options, so sign a result again as the next point says
 - **Signing it again** - `signOptionsFrom` and `csrOptionsFrom` turn a result into options, raw parts included. A
   certificate gets a new random serial number unless you add `serialNumber: parsed.serialNumber`, and a negative or zero
   one can't be kept. An authorityKeyIdentifier with only a key identifier gets that of the CA that signs. One that came
@@ -465,6 +467,7 @@ entries:
 - `Extension`, `ParsedExtension`, `ExtensionName` and `CrlExtension`
 - `GeneralName`, `ParsedGeneralName` and `OtherNameValue`
 - `SubjectType`, `ExtendedKeyUsage` and `TlsFeature`
+- The string types an `encoding` names, such as that of a policy's `userNotice`
 
 A new member is not a breaking change here. Give a `switch` over one of them a `default` case. What a parse result gives
 as `other` or raw today can get a name the same way, and what is refused with `UNSUPPORTED` today can be taken later. An

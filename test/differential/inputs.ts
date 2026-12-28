@@ -14,6 +14,7 @@ import {
   type NameConstraints,
   type OtherNameValue,
   type PolicyQualifier,
+  type SignedCertificateTimestamp,
   type Subject,
 } from 'node-pki-schema';
 import type { Random } from './random.ts';
@@ -234,6 +235,8 @@ export function randomExtensions(random: Random): Extension[] {
     () => ({ oid: `1.3.6.1.4.1.99999.${random.int(1000)}`, critical: random.bool(), der: `04${hexLength(random)}` }),
     () => ({ name: 'subjectAltName', names: randomGeneralNames(random) }),
     ...POLICIES_AND_LOCATIONS.map((name) => () => randomPolicyOrLocation(random, name)),
+    () => randomMicrosoftOrOcsp(random),
+    () => ({ name: 'signedCertificateTimestamps', timestamps: randomTimestamps(random) }),
   ];
   // each named extension once; custom ones, each its own identifier, as many as drawn
   const chosen = new Map<string, Extension>();
@@ -246,6 +249,52 @@ export function randomExtensions(random: Random): Extension[] {
   const list = [...chosen.values()];
   return random.bool() ? list : list.reverse();
 }
+
+/** One of Microsoft's extensions or OCSP's, mostly one both issue */
+function randomMicrosoftOrOcsp(random: Random): Extension {
+  const version = () =>
+    random.int(30) === 0
+      ? random.pick([-1, 2 ** 32, 0.5])
+      : random.pick([0, 1, 100, 127, 128, 255, 256, 2 ** 31, 2 ** 32 - 1, random.int(2 ** 32)]);
+  switch (random.int(5)) {
+    case 0: {
+      const versions = random.int(3);
+      return {
+        name: 'microsoftTemplateInformation',
+        template: `1.3.6.1.4.1.311.21.8.${random.int(2 ** 32)}.${random.int(300)}`,
+        ...(versions > 0 && { majorVersion: version() }),
+        ...(versions > 1 && { minorVersion: version() }),
+      };
+    }
+    case 1: {
+      const encoding = random.pick([undefined, 'bmp', 'utf8'] as const);
+      // one in 30 of any text, whatever its string type holds
+      const templateName =
+        random.int(30) === 0 ? randomText(random) : random.pick(['Machine', 'Bénutzer 漢', '@x', 'é漢 '.repeat(100)]);
+      return { name: 'microsoftTemplateName', templateName, ...(encoding && { encoding }) };
+    }
+    case 2:
+      return {
+        name: 'microsoftApplicationPolicies',
+        policies: Array.from({ length: 1 + random.int(3) }, () => randomPolicy(random)),
+      };
+    case 3: {
+      const parts = Array.from({ length: 1 + random.int(random.int(20) === 0 ? 17 : 6) }, () => random.int(2 ** 32));
+      return { name: 'microsoftSid', sid: `S-1-${random.pick([0, 5, 2 ** 48 - 1])}-${parts.join('-')}` };
+    }
+    default:
+      return { name: 'ocspNoCheck' };
+  }
+}
+
+const randomTimestamps = (random: Random): SignedCertificateTimestamp[] =>
+  Array.from({ length: 1 + random.int(4) }, () => ({
+    logId: hexOf(random, 32),
+    timestamp: new Date(random.pick([0, 1, random.int(2 ** 32) * 1000 + random.int(1000)])).toISOString(),
+    ...(random.int(4) === 0 ? { extensions: hexOf(random, 1 + random.int(300)) } : {}),
+    algorithm: random.pick(['ecdsa', 'rsa'] as const),
+    signature: hexOf(random, random.pick([64, 70, 71, 72, 256])),
+  }));
 
 function hexOf(random: Random, length: number): string {
   return Buffer.from(random.bytes(length)).toString('hex');
@@ -697,6 +746,7 @@ function randomQualifier(random: Random): PolicyQualifier {
     { explicitText: random.int(5) === 0 ? long(random.pick(['x', 'é', '😀'])) : randomValue(random, PIECES) },
     { explicitText: random.int(5) === 0 ? long('x') : ascii(), encoding: 'visible' as const },
     { explicitText: random.pick(['UTF8:x', 'BMP:x', 'VISIBLE:x', '@x']), encoding: 'utf8' as const },
+    { explicitText: random.pick([ascii(), 'é漢', long('é')]), encoding: 'bmp' as const },
   ]);
   const organization = random.int(10) === 0 ? long('o') : ascii();
   const noticeNumbers = Array.from({ length: 1 + random.int(5) }, () =>

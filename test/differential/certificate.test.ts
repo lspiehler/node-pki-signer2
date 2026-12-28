@@ -1590,6 +1590,10 @@ describe('policies and locations', () => {
         qualified({ userNotice: { organization: 'O' } }),
         '301e301c06032a03043015301306082b060105050702023007300516014f3000',
       ],
+      [
+        qualified({ userNotice: { explicitText: 'é漢', encoding: 'bmp' } }),
+        '301d301b06032a03043014301206082b0601050507020230061e0400e96f22',
+      ],
       [points({ fullName: [uri('u')], reasons: ['keyCompromise'] }), '300d300ba005a00386017581020640'],
       [points({ fullName: [uri('u')], reasons: ['aACompromise'] }), '300e300ca005a0038601758103070080'],
       [points({ crlIssuer: [uri('u')] }), '30073005a203860175'],
@@ -1647,7 +1651,8 @@ describe('policies and locations', () => {
     'an explicit text of 201 characters': notice({ explicitText: 'é'.repeat(201) }),
     'an explicit text with a lone surrogate': notice({ explicitText: '\ud800' }),
     'a visible text that is not ASCII': notice({ explicitText: 'é', encoding: 'visible' }),
-    'a text in a BMPString': notice({ explicitText: 'x', encoding: 'bmp' }),
+    'a text in an IA5String': notice({ explicitText: 'x', encoding: 'ia5' }),
+    'a BMP text with a character beyond U+FFFF': notice({ explicitText: '😀', encoding: 'bmp' }),
     'an encoding without a text': notice({ organization: 'Org', encoding: 'utf8' }),
     'an organization that is not ASCII': notice({ organization: 'Örg' }),
     'an organization of 201 characters': notice({ organization: 'o'.repeat(201) }),
@@ -1863,11 +1868,105 @@ describe('policies and locations', () => {
   });
 });
 
+// Microsoft's extensions, OCSP's no-check and Certificate Transparency's timestamps (node-pki-schema ADR 0006): both
+// issue the same bytes, and refuse the same with the same text
+describe('more named extensions', () => {
+  const TIMESTAMP = {
+    logId: 'ab'.repeat(32),
+    timestamp: '2013-04-05T17:04:16.089Z',
+    algorithm: 'ecdsa',
+    signature: '3003020101',
+  } as const;
+  const scts = (...timestamps: unknown[]) => ({ name: 'signedCertificateTimestamps', timestamps }) as Extension;
+  const template = (rest: object) => ({ name: 'microsoftTemplateInformation', ...rest }) as Extension;
+  const SCT = `00${'ab'.repeat(32)}0000013ddb27ded90000040300053003020101`;
+  const CASES: [Extension, string][] = [
+    [template({ template: '1.2.3' }), '300406022a03'],
+    [template({ template: '1.2.3', majorVersion: 128 }), '300806022a0302020080'],
+    [template({ template: '1.2.3', majorVersion: 0, minorVersion: 4294967295 }), '300e06022a03020100020500ffffffff'],
+    [{ name: 'microsoftTemplateName', templateName: 'Mé漢' }, '1e06004d00e96f22'],
+    [{ name: 'microsoftTemplateName', templateName: 'Mé', encoding: 'utf8' }, '0c034dc3a9'],
+    [
+      { name: 'microsoftApplicationPolicies', policies: [{ oid: '1.2.3' }, { oid: '1.2.4' }] },
+      '300c300406022a03300406022a04',
+    ],
+    [
+      { name: 'microsoftSid', sid: 'S-1-5-18' },
+      `301aa018060a2b060104018237190201a00a0408${Buffer.from('S-1-5-18').toString('hex')}`,
+    ],
+    [{ name: 'ocspNoCheck' }, '0500'],
+    [scts(TIMESTAMP), `043800360034${SCT}`],
+  ];
+
+  test('the bytes of each form', async () => {
+    for (const [extension, expected] of CASES) {
+      const label = JSON.stringify(extension);
+      for (const critical of [undefined, true, false]) {
+        const extensions = [{ ...extension, ...(critical === undefined ? {} : { critical }) }] as Extension[];
+        for (const result of await bothSelfSign(selfSignOptions({ extensions }))) {
+          assert.ok('certificate' in result, `${label}: ${JSON.stringify(result)}`);
+          const [read] = extensionList(pemToDer(result.certificate));
+          assert.deepEqual([read?.[1], read?.[2]], [expected, critical ?? false], label);
+        }
+      }
+    }
+  });
+
+  test('all of them, in either order, a list of the longest size too', async () => {
+    const extensions = [...new Map(CASES.map(([each]) => ['name' in each ? each.name : '', each])).values()].reverse();
+    extensions.push(KEY_USAGE, { oid: '1.2.3.4', critical: false, der: '0500' }, san([dns('a.example')]));
+    for (const ordering of ['recommended', 'asGiven'] as const) {
+      await sameSign({ extensions, ordering }, ordering);
+      await sameSelfSign({ extensions, ordering }, ordering);
+    }
+    await sameSelfSign(
+      { extensions: [scts({ ...TIMESTAMP, signature: 'ab'.repeat(65535 - 49) })] },
+      'the longest list',
+    );
+  });
+
+  const REFUSED: Record<string, unknown> = {
+    'a template by name': template({ template: 'Machine' }),
+    'a version over 32 bits': template({ template: '1.2.3', majorVersion: 2 ** 32 }),
+    'a minor version alone': template({ template: '1.2.3', minorVersion: 1 }),
+    'a template name no BMPString holds': { name: 'microsoftTemplateName', templateName: '😀' },
+    'an empty template name': { name: 'microsoftTemplateName', templateName: '' },
+    'an application policy twice': {
+      name: 'microsoftApplicationPolicies',
+      policies: [{ oid: '1.2.3' }, { oid: '1.2.3' }],
+    },
+    'a SID with a leading zero': { name: 'microsoftSid', sid: 'S-1-5-018' },
+    'a no-check with a value': { name: 'ocspNoCheck', value: true },
+    'no timestamps': scts(),
+    'a timestamp to the second': scts({ ...TIMESTAMP, timestamp: '2013-04-05T17:04:16Z' }),
+    'timestamps over the longest size': scts({ ...TIMESTAMP, signature: 'ab'.repeat(65535 - 48) }),
+  };
+  for (const [name, extension] of Object.entries(REFUSED)) {
+    test(`refused alike: ${name}`, async () => {
+      const [reference, mine] = await bothSelfSign(selfSignOptions({ extensions: [extension as Extension] }));
+      assert.ok('code' in reference && reference.code === 'INVALID_OPTION', `cert3: ${JSON.stringify(reference)}`);
+      assert.deepEqual(mine, reference);
+    });
+  }
+});
+
 // Generated inputs, from a fixed seed: SIGNER2_FUZZ_COUNT sets how many (300 by default; CI and a release run more)
 const COUNT = Number(process.env.SIGNER2_FUZZ_COUNT ?? 300);
 
+// the object identifiers of the extensions named since node-pki-schema 0.4, as extensionList gives them
+const LATER_EXTENSIONS = (
+  [
+    'microsoftTemplateName',
+    'microsoftTemplateInformation',
+    'microsoftApplicationPolicies',
+    'microsoftSid',
+    'ocspNoCheck',
+    'signedCertificateTimestamps',
+  ] as const
+).map((name) => Buffer.from(oidDer(EXTENSION_OIDS[name])).toString('hex'));
+
 /**
- * Fails unless the reader gives the CA constraints, policies and locations of a certificate signer2 issued back as they
+ * Fails unless the reader gives the CA constraints, policies, locations and later extensions of a certificate signer2 issued back as they
  * were asked for: typed, with the critical flag and every value asked for (as-asked.ts), and as options that issue the
  * same bytes again
  */
@@ -1885,8 +1984,22 @@ async function assertReadsBack(
       case 'inhibitAnyPolicy':
         assert.deepEqual(read.get(asked.name), { critical: true, ...asked }, `${label}: ${asked.name} as read`);
         break;
+      case 'microsoftTemplateName':
+        assert.deepEqual(
+          read.get(asked.name),
+          { critical: false, encoding: 'bmp', ...asked },
+          `${label}: ${asked.name} as read`,
+        );
+        break;
+      case 'microsoftTemplateInformation':
+      case 'microsoftSid':
+      case 'ocspNoCheck':
+      case 'signedCertificateTimestamps':
+        assert.deepEqual(read.get(asked.name), { critical: false, ...asked }, `${label}: ${asked.name} as read`);
+        break;
       case 'nameConstraints':
       case 'certificatePolicies':
+      case 'microsoftApplicationPolicies':
       case 'crlDistributionPoints':
       case 'authorityInfoAccess':
       case 'tlsFeature':
@@ -1898,6 +2011,7 @@ async function assertReadsBack(
   const compared = [
     ...[NAME_CONSTRAINTS, POLICY_CONSTRAINTS, INHIBIT_ANY_POLICY],
     ...[CERTIFICATE_POLICIES, CRL_DISTRIBUTION_POINTS, AUTHORITY_INFO_ACCESS, TLS_FEATURE],
+    ...LATER_EXTENSIONS,
   ];
   const written = (der: Uint8Array) => extensionList(der).filter(([id]) => compared.includes(id));
   const { extensions: options } = signOptionsFrom(parsed);

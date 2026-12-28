@@ -64,7 +64,8 @@ holds its key's public key, which signer2 has for a PEM key only (ADR 0003 decis
      OF, sorted by their encodings, so a short unstructuredName is before a long challenge password.
    - **String types** - challengePassword and unstructuredName are written by OpenSSL's string table with
      `stringEncoding`, as a subject attribute of the same type is: UTF8String by default, and PrintableString where it
-     holds the value with `printableWherePossible`.
+     holds the value with `printableWherePossible`. A challenge password with `challengePasswordEncoding` is written in
+     that one (ADR 0011).
    - **Extensions** - In the PKCS #9 extensionRequest attribute, left out when there are none. The extensions, their
      order and their critical flags are certificate.sign's, from the same function. subjectKeyIdentifier is the hash of
      the CSR's own key. authorityKeyIdentifier is refused by node-pki-schema, by name and by identifier, since a CSR has

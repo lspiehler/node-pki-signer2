@@ -27,6 +27,7 @@ import {
 } from './der-writer.ts';
 import { Signer2Error } from './errors.ts';
 import { signingGeneralName, signingGeneralNames, type WriteName } from './general-names.ts';
+import { NO_CHECK, sidDer, templateInformationDer, templateNameDer } from './microsoft-and-ocsp.ts';
 import { copiedOctetString } from './parse/ber.ts';
 import {
   authorityInfoAccessDer,
@@ -34,6 +35,7 @@ import {
   crlDistributionPointsDer,
   tlsFeatureDer,
 } from './policies-and-locations.ts';
+import { timestampList } from './signed-certificate-timestamps.ts';
 
 /** What the key identifiers are computed from */
 export interface KeyIdentifiers {
@@ -189,6 +191,7 @@ function value(
     case 'inhibitAnyPolicy':
       return inhibitAnyPolicyDer(extension);
     case 'certificatePolicies':
+    case 'microsoftApplicationPolicies':
       return certificatePoliciesDer(extension.policies);
     case 'crlDistributionPoints':
       return crlDistributionPointsDer(extension.points, writeName);
@@ -196,6 +199,16 @@ function value(
       return authorityInfoAccessDer(extension.access, writeName);
     case 'tlsFeature':
       return tlsFeatureDer(extension.features);
+    case 'microsoftTemplateInformation':
+      return templateInformationDer(extension);
+    case 'microsoftTemplateName':
+      return templateNameDer(extension.templateName, extension.encoding);
+    case 'microsoftSid':
+      return sidDer(extension.sid);
+    case 'ocspNoCheck':
+      return NO_CHECK;
+    case 'signedCertificateTimestamps':
+      return octetString(timestampList(extension.timestamps));
   }
 }
 

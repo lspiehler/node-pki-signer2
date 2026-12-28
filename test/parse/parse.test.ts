@@ -270,9 +270,9 @@ describe('extensions: typed or raw', () => {
     // a CRL distribution point with a relative name
     const relative = sequence(sequence(element(0xa0, element(0xa1, sequence(oid('2.5.4.3'), utf8('x'))))));
     assert.deepEqual(await oneExtension(relative, '2.5.29.31'), raw('2.5.29.31', relative));
-    // a policy notice in a BMPString
+    // a policy notice in a BMPString that isn't whole characters
     const bmpNotice = sequence(
-      sequence(oid('1.2.3'), sequence(sequence(oid('1.3.6.1.5.5.7.2.2'), sequence(element(0x1e, fromHex('0041')))))),
+      sequence(oid('1.2.3'), sequence(sequence(oid('1.3.6.1.5.5.7.2.2'), sequence(element(0x1e, fromHex('004100')))))),
     );
     assert.deepEqual(await oneExtension(bmpNotice, '2.5.29.32'), raw('2.5.29.32', bmpNotice));
     // a name constraint with a minimum
@@ -391,12 +391,12 @@ describe('extensions: typed or raw', () => {
       ['2.5.29.15', element(0x03, fromHex('0080'))],
       // a key usage with no bit set, which signing refuses
       ['2.5.29.15', element(0x03, fromHex('00'))],
-      // an extended key usage twice
-      ['2.5.29.37', sequence(oid('1.3.6.1.5.5.7.3.1'), oid('1.3.6.1.5.5.7.3.1'))],
+      // an empty extended key usage
+      ['2.5.29.37', sequence()],
       // an empty subjectKeyIdentifier
       ['2.5.29.14', element(0x04, new Uint8Array(0))],
-      // a pathLength without cA
-      ['2.5.29.19', sequence(integer(1))],
+      // a negative pathLength without cA
+      ['2.5.29.19', sequence(fromHex('0201ff'))],
       // an IP range whose mask isn't a prefix
       ['2.5.29.30', sequence(element(0xa0, sequence(element(0x87, fromHex('0a000000ff00ff00')))))],
       // an organization in a VisibleString, as OpenSSL writes it by default
@@ -700,7 +700,12 @@ describe('CSRs', () => {
         attributes: [attribute(PASSWORD, element(0x13, Buffer.from('s3cret'))), attribute(UNSTRUCTURED, utf8('u'))],
       }),
     );
-    assert.deepEqual(parsed.attributes, { challengePassword: 's3cret', unstructuredName: 'u', other: [] });
+    assert.deepEqual(parsed.attributes, {
+      challengePassword: 's3cret',
+      challengePasswordEncoding: 'printable',
+      unstructuredName: 'u',
+      other: [],
+    });
   });
 
   test('otherwise every copy stays in other, with each value as sent', async () => {
@@ -1000,10 +1005,19 @@ describe('bytes as sent, and the limits OpenSSL reads within', () => {
     const PASSWORD = '1.2.840.113549.1.9.7';
     const UNSTRUCTURED = '1.2.840.113549.1.9.2';
     const typed = async (attributes: Uint8Array[]) => (await csr(csrDer({ attributes }))).attributes;
-    // 255 characters is the most checkChallengePassword takes
-    assert.equal((await typed([attribute(PASSWORD, utf8('p'.repeat(255)))])).challengePassword, 'p'.repeat(255));
-    const long = attribute(PASSWORD, utf8('p'.repeat(256)));
-    assert.deepEqual(await typed([long]), { other: [{ oid: PASSWORD, values: [hex(utf8('p'.repeat(256)))] }] });
+    // 16384 bytes as UTF-8 is the most checkChallengePassword takes, whatever the string type takes for it
+    const longest = 'p'.repeat(16384);
+    const universal = element(0x1c, Buffer.from('00000070'.repeat(16384), 'hex'));
+    for (const [value, encoding] of [
+      [utf8(longest), 'utf8'],
+      [universal, 'universal'],
+    ] as const) {
+      const attributes = await typed([attribute(PASSWORD, value)]);
+      assert.deepEqual(attributes, { challengePassword: longest, challengePasswordEncoding: encoding, other: [] });
+    }
+    for (const long of [utf8(`${longest}p`), element(0x1c, Buffer.from('00000070'.repeat(16385), 'hex'))]) {
+      assert.deepEqual(await typed([attribute(PASSWORD, long)]), { other: [{ oid: PASSWORD, values: [hex(long)] }] });
+    }
     // checkText refuses a control character
     const control = ia5('a\u0001');
     assert.deepEqual(await typed([attribute(UNSTRUCTURED, control)]), {
@@ -1012,7 +1026,11 @@ describe('bytes as sent, and the limits OpenSSL reads within', () => {
     // a string in pieces stays as sent, and a primitive one with a long-form length is typed
     const pieces = fromHex('3606160161160162');
     assert.deepEqual(await typed([attribute(PASSWORD, pieces)]), { other: [{ oid: PASSWORD, values: [hex(pieces)] }] });
-    assert.deepEqual(await typed([attribute(PASSWORD, fromHex('1681026162'))]), { challengePassword: 'ab', other: [] });
+    assert.deepEqual(await typed([attribute(PASSWORD, fromHex('1681026162'))]), {
+      challengePassword: 'ab',
+      challengePasswordEncoding: 'ia5',
+      other: [],
+    });
   });
 
   test("empty input is the caller's mistake, as node-openssl-cert3 says", async () => {
