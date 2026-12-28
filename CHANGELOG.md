@@ -3,6 +3,19 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## 0.3.0, not released
+
+- With node-pki-schema 0.4.0, whose changelog has the whole list. Its two new types, `SignedCertificateTimestamp` and
+  `TemplateNameEncoding`, are exported here too
+- New named extensions, issued and read: `microsoftTemplateInformation`, `microsoftTemplateName`,
+  `microsoftApplicationPolicies`, `microsoftSid`, `ocspNoCheck` and `signedCertificateTimestamps` ([ADR 0011](docs/adr/0011-more-parts-typed.md)). A parse result gave
+  them as `{ oid, critical, der }` before, so look them up with `findExtension`
+- A parse result types a path length without `ca: true`, a usage, policy or TLS feature listed twice, and a policy notice
+  in a BMPString. `signOptionsFrom` and `csrOptionsFrom` give what signing refuses typed as der
+- A challenge password of up to 16,384 bytes, 255 characters before, and `challengePasswordEncoding`, its string type, in
+  options and in what a CSR reads as. A CSR made again keeps the password's bytes, unless its string type doesn't allow
+  the characters it holds
+
 ## 0.2.0, 2026-12-26
 
 - Keys in Azure Key Vault: `{ azureKeyVault: { keyId } }`, the backend `azure-key-vault` and

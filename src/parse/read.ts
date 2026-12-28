@@ -21,7 +21,7 @@ import {
 import {
   STRING_TAGS,
   checkChallengePassword,
-  MAX_CHALLENGE_PASSWORD,
+  MAX_CHALLENGE_PASSWORD_BYTES,
   checkText,
   publicKeyAlgorithmFrom,
   readStringValue,
@@ -484,10 +484,15 @@ function attributes(fields: Fields): Attribute[] {
 
 /**
  * A string attribute's text where it is one value, sent primitive, of a STRING_TAGS type readStringValue reads and
- * `check` takes. A string sent in pieces stays in attributes.other with its bytes as sent, as a name's does. One longer
- * than 4 octets a character allows for `maxCharacters` can't pass `check`, so its text isn't made.
+ * `check` takes, with its string type. A string sent in pieces stays in attributes.other with its bytes as sent, as a
+ * name's does. No string type takes more than 4 octets for a character, so one over 4 times `maxBytes`, the longest
+ * text `check` takes as UTF-8, can't pass, and its text isn't made.
  */
-function text(attribute: Attribute, check: (value: string) => void, maxCharacters = Infinity): string | undefined {
+function text(
+  attribute: Attribute,
+  check: (value: string) => void,
+  maxBytes = Infinity,
+): { value: string; encoding: ParsedEncoding } | undefined {
   const [value, ...rest] = attribute.der;
   const [sent] = attribute.sent;
   if (value === undefined || sent === undefined || rest.length > 0 || (sent[0] ?? 0) & 0x20) return undefined;
@@ -495,10 +500,10 @@ function text(attribute: Attribute, check: (value: string) => void, maxCharacter
   if (encoding === undefined) return undefined;
   try {
     const content = contentOf(value, readTlv(value, 0, value.length));
-    if (content.length > 4 * maxCharacters) return undefined;
+    if (content.length > 4 * maxBytes) return undefined;
     const read = readStringValue(encoding, hex(content));
     check(read);
-    return read;
+    return { value: read, encoding };
   } catch {
     return undefined;
   }
@@ -542,7 +547,7 @@ function csrAttributes(
       break;
     }
   }
-  const typed: Pick<ParsedCsrAttributes, 'challengePassword' | 'unstructuredName'> = {};
+  const typed: Pick<ParsedCsrAttributes, 'challengePassword' | 'challengePasswordEncoding' | 'unstructuredName'> = {};
   const once = (oid: string) => {
     const copies = all.filter((each) => each.oid === oid);
     return copies.length === 1 ? copies[0] : undefined;
@@ -555,16 +560,19 @@ function csrAttributes(
       (value) => {
         checkChallengePassword('parse CSR', value);
       },
-      MAX_CHALLENGE_PASSWORD,
+      MAX_CHALLENGE_PASSWORD_BYTES,
     );
-  if (challengePassword !== undefined) typed.challengePassword = challengePassword;
+  if (challengePassword !== undefined) {
+    typed.challengePassword = challengePassword.value;
+    typed.challengePasswordEncoding = challengePassword.encoding;
+  }
   const unstructured = once(CSR_ATTRIBUTE_OIDS.unstructuredName);
   const unstructuredName =
     unstructured &&
     text(unstructured, (value) => {
       checkText('parse CSR', 'value', value);
     });
-  if (unstructuredName !== undefined) typed.unstructuredName = unstructuredName;
+  if (unstructuredName !== undefined) typed.unstructuredName = unstructuredName.value;
   const other = all
     .filter(
       (attribute) =>

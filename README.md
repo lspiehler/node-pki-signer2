@@ -299,9 +299,11 @@ const request = await csr.create({
   for another with `encoding: 'utf8' | 'printable' | 'ia5'`
 - **Extensions** - `subjectAltName`, `keyUsage`, `extendedKeyUsage`, `basicConstraints`, `subjectKeyIdentifier`,
   `certificatePolicies`, `crlDistributionPoints`, `authorityInfoAccess`, `tlsFeature`, for a CA `nameConstraints`,
-  `policyConstraints` and `inhibitAnyPolicy`, in certificates `authorityKeyIdentifier`, and any other as
-  `{ oid, critical, der }` with `der` the extnValue's content in hex. Leaving `critical` out keeps the default
-- **Attributes** - `challengePassword` and `unstructuredName`
+  `policyConstraints` and `inhibitAnyPolicy`, in certificates `authorityKeyIdentifier`, Microsoft's
+  `microsoftTemplateInformation`, `microsoftTemplateName`, `microsoftApplicationPolicies` and `microsoftSid`,
+  `ocspNoCheck`, `signedCertificateTimestamps`, and any other as `{ oid, critical, der }` with `der` the extnValue's content in hex. Leaving `critical` out keeps the default
+- **Attributes** - `challengePassword`, at most 16,384 bytes as UTF-8, with its string type in
+  `challengePasswordEncoding` when `stringEncoding` wouldn't choose it, and `unstructuredName`
 - **Signature** - `signature: { hash, padding }`, both optional. `hash` is `sha256`, `sha384` or `sha512`, for RSA and EC
   keys only, and `padding` is `'pkcs1'` (the default) or `'pss'`, for RSA keys only. **The default hash is sha256 for
   every RSA and EC key**, whatever its size or curve, except an RSA-PSS key whose own parameters name another. A key on

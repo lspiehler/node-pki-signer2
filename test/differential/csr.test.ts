@@ -358,6 +358,33 @@ describe('attributes', () => {
     }
   });
 
+  test('the challenge password in each string type, by either stringEncoding', async () => {
+    for (const [challengePasswordEncoding, challengePassword, value] of [
+      ['utf8', 'é😀', '0c06c3a9f09f9880'],
+      ['printable', 'pw 1', '130470772031'],
+      ['ia5', 'a_b', '1603615f62'],
+      ['teletex', 'éÿ', '1402e9ff'],
+      ['bmp', 'é漢', '1e0400e96f22'],
+      ['universal', 'é😀', '1c08000000e90001f600'],
+      ['numeric', '1 2', '1203312032'],
+    ] as const) {
+      for (const stringEncoding of ['default', 'printableWherePossible'] as const) {
+        const attributes = { challengePassword, challengePasswordEncoding, unstructuredName: 'un' };
+        const mine = await same({ attributes, stringEncoding }, `${challengePasswordEncoding}, ${stringEncoding}`);
+        assert.ok(
+          attributesOf(mine).includes(`${CHALLENGE}31${(value.length / 2).toString(16).padStart(2, '0')}${value}`),
+        );
+        assert.deepEqual((await parseCsr(mine)).attributes, { ...attributes, other: [] });
+        const again = await csr.create({
+          ...csrOptionsFrom(await parseCsr(mine)),
+          stringEncoding,
+          key: { pem: edPem },
+        });
+        assert.equal(again.csr, mine);
+      }
+    }
+  });
+
   test('beside a name of the challenge password’s type in its own string type: each keeps its own', async () => {
     for (const [value, encoding, challengePassword, own] of [
       ['a_b', 'utf8', 'pw', '13027077'],
@@ -380,8 +407,8 @@ describe('attributes', () => {
       '$HOME ${HOME} $ENV::PATH',
       '"quoted" \\ back\\\\slash \'',
       '#comment ;x = [y] , a',
-      '😀'.repeat(255),
-      'x'.repeat(255),
+      '😀'.repeat(4096),
+      'x'.repeat(16384),
     ]) {
       await same({ attributes: { challengePassword: value, unstructuredName: value } });
     }
@@ -425,7 +452,14 @@ describe('refusals', () => {
     'a challenge password that is no string': { ...options(), attributes: { challengePassword: 1 } },
     'a challenge password with a line break': options({ attributes: { challengePassword: 'a\nb' } }),
     'a challenge password with half a character': options({ attributes: { challengePassword: 'a\ud800' } }),
-    'a challenge password of 256 characters': options({ attributes: { challengePassword: 'x'.repeat(256) } }),
+    'a challenge password of 16385 bytes': options({ attributes: { challengePassword: 'x'.repeat(16385) } }),
+    'a challenge password its string type cannot hold': options({
+      attributes: { challengePassword: 'a_b', challengePasswordEncoding: 'printable' },
+    }),
+    'an unknown string type for the challenge password': options({
+      attributes: { challengePassword: 'x', challengePasswordEncoding: 'visible' as 'utf8' },
+    }),
+    'a string type without a challenge password': options({ attributes: { challengePasswordEncoding: 'utf8' } }),
     'an empty unstructuredName': options({ attributes: { unstructuredName: '' } }),
     'an unstructuredName with a tab': options({ attributes: { unstructuredName: 'a\tb' } }),
     'a signal that is none': { ...options(), signal: {} },
@@ -707,6 +741,15 @@ describe('what signer2 does apart from cert3 (asserted)', () => {
         assert.ok(attributesOf(mine).includes(`${CHALLENGE}3104${own}`), JSON.stringify(content));
       }
     }
+    // and one that asks for a string type of its own, beside a name that has another
+    for (const encoding of [undefined, 'utf8', 'printable'] as const) {
+      const name: Subject = [[{ type: CHALLENGE_TYPE, value: 'x', ...(encoding && { encoding }) }]];
+      for (const placed of placedName(name)) {
+        const attributes = { challengePassword: 'pw', challengePasswordEncoding: 'bmp' } as const;
+        const mine = await madeInstead({ ...placed, attributes }, 'one type written two ways', code);
+        assert.ok(attributesOf(mine).includes(`${CHALLENGE}31061e0400700077`), JSON.stringify(placed));
+      }
+    }
   });
 
   test("a value OpenSSL's string table refuses: INVALID_OPTION from signer2, OPENSSL_FAILED from cert3", async () => {
@@ -744,7 +787,7 @@ describe('what signer2 does apart from cert3 (asserted)', () => {
     for (const [refusal, content] of Object.entries(CONFIG_ONLY)) {
       for (const [name, value] of [
         ['challengePassword', ''],
-        ['challengePassword', 'x'.repeat(256)],
+        ['challengePassword', 'x'.repeat(16385)],
         ['challengePassword', 'a\nb'],
         ['unstructuredName', 'a\tb'],
       ] as const) {
@@ -809,6 +852,22 @@ const challengeNames = (random: Random): Subject =>
     return [{ type: CHALLENGE_TYPE, value, ...(encoding === undefined ? {} : { encoding }) }];
   });
 
+/** A challenge password, one in three with a string type of its own, which mostly holds it */
+function randomPassword(random: Random): NonNullable<Content['attributes']> {
+  if (random.int(3) !== 0) return { challengePassword: randomText(random) };
+  const [challengePasswordEncoding, texts] = random.pick([
+    ['utf8', ['é😀', 'x']],
+    ['printable', ['Plain 1', 'x']],
+    ['ia5', ['a_b@c', 'x']],
+    ['teletex', ['éÿ', 'x']],
+    ['bmp', ['é漢', 'x']],
+    ['universal', ['é😀', 'x']],
+    ['numeric', ['12 3', '4']],
+  ] as const);
+  const challengePassword = random.int(10) === 0 ? randomText(random) : random.pick(texts);
+  return { challengePassword, challengePasswordEncoding };
+}
+
 /** Any content of a CSR, mostly one both make */
 function randomContent(random: Random): Content {
   const some = random.int(3);
@@ -834,7 +893,7 @@ function randomContent(random: Random): Content {
     subject.splice(random.int(subject.length + 1), 0, [{ type, der: random.pick(READABLE_VALUES) }]);
   }
   const attributes = {
-    ...(random.bool() ? { challengePassword: randomText(random) } : {}),
+    ...(random.bool() ? randomPassword(random) : {}),
     ...(random.bool() ? { unstructuredName: randomText(random) } : {}),
   };
   return {
@@ -860,11 +919,13 @@ describe('generated inputs', () => {
    */
   async function assertReadsBack(request: string, content: Content, label: string): Promise<void> {
     const parsed = await parseCsr(request);
-    const { challengePassword, unstructuredName, other } = parsed.attributes;
+    const { challengePassword, challengePasswordEncoding, unstructuredName, other } = parsed.attributes;
+    const asked = content.attributes?.challengePasswordEncoding;
     assert.deepEqual(
-      { challengePassword, unstructuredName, other },
+      { challengePassword, challengePasswordEncoding, unstructuredName, other },
       {
         challengePassword: content.attributes?.challengePassword,
+        challengePasswordEncoding: asked ?? challengePasswordEncoding,
         unstructuredName: content.attributes?.unstructuredName,
         other: [],
       },

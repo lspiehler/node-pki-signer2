@@ -54,12 +54,14 @@ import {
 } from './der.ts';
 import { inhibitAnyPolicyDer, nameConstraintsDer, policyConstraintsDer } from '../ca-constraints.ts';
 import { generalNameDer, otherNameValueDer } from '../general-names.ts';
+import { NO_CHECK, sidDer, templateInformationDer, templateNameDer } from '../microsoft-and-ocsp.ts';
 import {
   authorityInfoAccessDer,
   certificatePoliciesDer,
   crlDistributionPointsDer,
   tlsFeatureDer,
 } from '../policies-and-locations.ts';
+import { readTimestamps, timestampList } from '../signed-certificate-timestamps.ts';
 import { readDirectoryName, writeName } from './names.ts';
 
 // the step the checks name in a refusal, which the reader catches and never shows
@@ -267,6 +269,9 @@ function readQualifier(bytes: Uint8Array, qualifier: Tlv): PolicyQualifier {
     if (text.identifier === 0x0c) {
       notice.explicitText = readStringValue('utf8', hex(displayText(bytes, text, 0x0c)));
       notice.encoding = 'utf8';
+    } else if (text.identifier === 0x1e) {
+      notice.explicitText = readStringValue('bmp', hex(displayText(bytes, text, 0x1e)));
+      notice.encoding = 'bmp';
     } else {
       notice.explicitText = latin1(displayText(bytes, text, 0x1a));
       notice.encoding = 'visible';
@@ -385,6 +390,7 @@ function decode(name: ExtensionName, critical: boolean, value: Uint8Array): Name
       return { name, critical, keyIdentifier: hex(inner(value, identifier, 0x80)) };
     }
     case 'certificatePolicies':
+    case 'microsoftApplicationPolicies':
       return { name, critical, policies: items(value).map((policy) => readPolicy(value, policy)) };
     case 'crlDistributionPoints':
       return { name, critical, points: items(value).map((point) => readPoint(value, point)) };
@@ -430,6 +436,40 @@ function decode(name: ExtensionName, critical: boolean, value: Uint8Array): Name
     }
     case 'inhibitAnyPolicy':
       return { name, critical, skipCerts: smallInteger(inner(value, onlyTlv(value), 0x02)) };
+    case 'microsoftTemplateInformation': {
+      const [type, ...versions] = items(value);
+      if (type === undefined || versions.length > 2) throw new DerError('not a CertificateTemplateOID');
+      const [majorVersion, minorVersion] = versions.map((version) => smallInteger(inner(value, version, 0x02)));
+      return {
+        name,
+        critical,
+        template: oidText(inner(value, type, 0x06)),
+        ...(majorVersion === undefined ? {} : { majorVersion }),
+        ...(minorVersion === undefined ? {} : { minorVersion }),
+      };
+    }
+    case 'microsoftTemplateName': {
+      const text = onlyTlv(value);
+      const encoding = text.identifier === 0x1e ? 'bmp' : 'utf8';
+      const inside = hex(inner(value, text, encoding === 'bmp' ? 0x1e : 0x0c));
+      return { name, critical, templateName: readStringValue(encoding, inside), encoding };
+    }
+    case 'microsoftSid': {
+      // a GeneralNames of one otherName, whose value is an OCTET STRING of the SID's text
+      const [otherName, ...rest] = items(value);
+      if (otherName === undefined || rest.length > 0) throw new DerError('not one name');
+      const [type, tagged, ...more] = childrenOf(value, otherName, 0xa0);
+      if (type === undefined || tagged === undefined || more.length > 0) throw new DerError('not an otherName');
+      if (oidText(inner(value, type, 0x06)) !== OTHER_NAME_OIDS.microsoftSid) throw new DerError('not a SID');
+      const [sid, ...others] = childrenOf(value, tagged, 0xa0);
+      if (sid === undefined || others.length > 0) throw new DerError('an otherName holds one value');
+      return { name, critical, sid: latin1(inner(value, sid, 0x04)) };
+    }
+    case 'ocspNoCheck':
+      if (!same(value, NO_CHECK)) throw new DerError('not a NULL');
+      return { name, critical };
+    case 'signedCertificateTimestamps':
+      return { name, critical, timestamps: readTimestamps(inner(value, onlyTlv(value), 0x04)) };
   }
 }
 
@@ -465,6 +505,7 @@ export function writeExtensionValue(extension: Named): Uint8Array {
     case 'authorityKeyIdentifier':
       return element(0x30, element(0x80, Buffer.from(extension.keyIdentifier, 'hex')));
     case 'certificatePolicies':
+    case 'microsoftApplicationPolicies':
       return certificatePoliciesDer(extension.policies);
     case 'crlDistributionPoints':
       return crlDistributionPointsDer(extension.points, writeGeneralName);
@@ -478,6 +519,16 @@ export function writeExtensionValue(extension: Named): Uint8Array {
       return policyConstraintsDer(extension);
     case 'inhibitAnyPolicy':
       return inhibitAnyPolicyDer(extension);
+    case 'microsoftTemplateInformation':
+      return templateInformationDer(extension);
+    case 'microsoftTemplateName':
+      return templateNameDer(extension.templateName, extension.encoding);
+    case 'microsoftSid':
+      return sidDer(extension.sid);
+    case 'ocspNoCheck':
+      return NO_CHECK;
+    case 'signedCertificateTimestamps':
+      return element(0x04, timestampList(extension.timestamps));
   }
 }
 
