@@ -27,7 +27,12 @@ import { children, readTlv } from './der.ts';
 type AnyName = GeneralName | NameConstraint | ParsedGeneralName | ParsedNameConstraint;
 type Named<E, N> = Extract<E, { name: N }>;
 type Checked =
-  'nameConstraints' | 'certificatePolicies' | 'crlDistributionPoints' | 'authorityInfoAccess' | 'tlsFeature';
+  | 'nameConstraints'
+  | 'certificatePolicies'
+  | 'microsoftApplicationPolicies'
+  | 'crlDistributionPoints'
+  | 'authorityInfoAccess'
+  | 'tlsFeature';
 
 /** Fails unless the extension read is typed and has the values asked for, in the same places */
 export function assertAsAsked(
@@ -47,8 +52,9 @@ export function assertAsAsked(
       assertNames(excluded, asked.excluded, `${label}: excluded`);
       return;
     }
-    case 'certificatePolicies': {
-      const { policies } = read as Named<ParsedExtension, 'certificatePolicies'>;
+    case 'certificatePolicies':
+    case 'microsoftApplicationPolicies': {
+      const { policies } = read as Named<ParsedExtension, 'certificatePolicies' | 'microsoftApplicationPolicies'>;
       assert.deepEqual(policies.map(policyForm), asked.policies.map(policyForm), `${label}: policies`);
       return;
     }

@@ -51,14 +51,14 @@
     "@types/node": "24.19.0",
     "eslint": "10.11.0",
     "globals": "17.12.0",
-    "node-openssl-cert3": "github:lspiehler/node-openssl-cert3#0682a3bcb2869fd45f89b7419e632805496e4c43",
+    "node-openssl-cert3": "github:lspiehler/node-openssl-cert3#5319bd51f7f567d8124508e9acc96f9498a72f52",
     "pkcs11js": "2.1.7",
     "prettier": "3.9.9",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.0"
   },
   "dependencies": {
-    "node-pki-schema": "github:lspiehler/node-pki-schema#3c7226b10d4cb7bb6c014c374be3a5779ecbff02"
+    "node-pki-schema": "github:lspiehler/node-pki-schema#f03bb27471b84a9a0228dd0057bcca9eb1f0ae0e"
   },
   "peerDependencies": {
     "@azure/keyvault-keys": "^4.11.0",

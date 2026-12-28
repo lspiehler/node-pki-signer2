@@ -84,8 +84,8 @@ node-openssl-cert2 shape. cert3 builds the same reader on the openssl binary, so
    DER doesn't write stays its `{ type, der }` inside a typed directory name, nameConstraints included. That is
    schema ADR 0003 decision 5, the smallest raw part, and `signOptionsFrom` refuses the raw part later. An extension is raw only when its own structure can't be
    read or written back. An authorityKeyIdentifier is checked as it is, since `signingExtension` drops the key
-   identifier that signing computes. So a policy listed twice, a duplicate extended key usage, a `pathLength`
-   without `ca` or a user notice in a BMPString comes back raw, and signs back as sent. Object identifiers are
+   identifier that signing computes. A policy listed twice, a duplicate extended key usage, a `pathLength`
+   without `ca` or a user notice in a BMPString came back raw until ADR 0011, which types them. They sign back as sent. Object identifiers are
    written back from the content read, so a long arc never goes from text to a number and back, and every writer
    takes time in proportion to what it writes. Lists of any length are written without spreading them into a call,
    so a list of 200,000 names stays typed. A BIT STRING with more than 2 octets of bits (a keyUsage, a distribution

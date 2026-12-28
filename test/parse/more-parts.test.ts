@@ -203,8 +203,25 @@ describe('the challenge password with its string type', () => {
     }
   });
 
+  test('a length or tag written longer than DER allows reads as the same text, as in a name', async () => {
+    for (const [value, challengePasswordEncoding] of [
+      ['0c810161', 'utf8'],
+      ['0c82000161', 'utf8'],
+      ['1f0c0161', 'utf8'],
+      ['1e81020061', 'bmp'],
+    ] as const) {
+      const input = request(fromHex(value));
+      assert.deepEqual((await parseCsr(input)).attributes, {
+        challengePassword: 'a',
+        challengePasswordEncoding,
+        other: [],
+      });
+      await assertReadAlike('csr', input);
+    }
+  });
+
   test('damaged values and other tags, read alike', async () => {
-    const values = STRINGS.flatMap(([, value]) => [...damaged(value)]).filter((_, i) => i % 3 === 0);
+    const values = STRINGS.flatMap(([, value]) => [...damaged(value)]);
     for (const tag of [0x04, 0x1a, 0x1b, 0x2c, 0x30, 0x80, 0x33]) values.push(element(tag, Buffer.from('a')));
     await Promise.all(
       [0, 1, 2, 3].map(async (part) => {

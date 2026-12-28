@@ -269,7 +269,8 @@ function randomMicrosoftOrOcsp(random: Random): Extension {
     case 1: {
       const encoding = random.pick([undefined, 'bmp', 'utf8'] as const);
       // one in 30 of any text, whatever its string type holds
-      const templateName = random.int(30) === 0 ? randomText(random) : random.pick(['Machine', 'Bénutzer 漢', '@x']);
+      const templateName =
+        random.int(30) === 0 ? randomText(random) : random.pick(['Machine', 'Bénutzer 漢', '@x', 'é漢 '.repeat(100)]);
       return { name: 'microsoftTemplateName', templateName, ...(encoding && { encoding }) };
     }
     case 2:

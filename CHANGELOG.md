@@ -10,10 +10,14 @@ without that being a breaking change.
 - New named extensions, issued and read: `microsoftTemplateInformation`, `microsoftTemplateName`,
   `microsoftApplicationPolicies`, `microsoftSid`, `ocspNoCheck` and `signedCertificateTimestamps` ([ADR 0011](docs/adr/0011-more-parts-typed.md)). A parse result gave
   them as `{ oid, critical, der }` before, so look them up with `findExtension`
-- A parse result types a path length without `ca: true`, a usage, policy or TLS feature listed twice, and a policy notice
-  in a BMPString. `signOptionsFrom` and `csrOptionsFrom` give what signing refuses typed as der
+- **Breaking**: with `ordering: 'recommended'`, the default, those six come after subjectAltName and before other custom
+  extensions, also when they are given as `{ oid, critical, der }`. They kept the order given among the custom ones before
+- **Breaking**: a parse result types a path length without `ca: true`, and a usage, policy or TLS feature listed twice.
+  Signing refuses them as options, so a result's extensions given to signing as they are can be refused where they were
+  der before. `signOptionsFrom` and `csrOptionsFrom` still give them as der
+- A policy notice in a BMPString, `encoding: 'bmp'`, in options and in parse results
 - A challenge password of up to 16,384 bytes, 255 characters before, and `challengePasswordEncoding`, its string type, in
-  options and in what a CSR reads as. A CSR made again keeps the password's bytes, unless its string type doesn't allow
+  options and in what a CSR reads as. A CSR made again keeps the password's string type, unless that type doesn't allow
   the characters it holds
 
 ## 0.2.0, 2026-12-26

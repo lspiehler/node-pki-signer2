@@ -1953,8 +1953,20 @@ describe('more named extensions', () => {
 // Generated inputs, from a fixed seed: SIGNER2_FUZZ_COUNT sets how many (300 by default; CI and a release run more)
 const COUNT = Number(process.env.SIGNER2_FUZZ_COUNT ?? 300);
 
+// the object identifiers of the extensions named since node-pki-schema 0.4, as extensionList gives them
+const LATER_EXTENSIONS = (
+  [
+    'microsoftTemplateName',
+    'microsoftTemplateInformation',
+    'microsoftApplicationPolicies',
+    'microsoftSid',
+    'ocspNoCheck',
+    'signedCertificateTimestamps',
+  ] as const
+).map((name) => Buffer.from(oidDer(EXTENSION_OIDS[name])).toString('hex'));
+
 /**
- * Fails unless the reader gives the CA constraints, policies and locations of a certificate signer2 issued back as they
+ * Fails unless the reader gives the CA constraints, policies, locations and later extensions of a certificate signer2 issued back as they
  * were asked for: typed, with the critical flag and every value asked for (as-asked.ts), and as options that issue the
  * same bytes again
  */
@@ -1972,8 +1984,22 @@ async function assertReadsBack(
       case 'inhibitAnyPolicy':
         assert.deepEqual(read.get(asked.name), { critical: true, ...asked }, `${label}: ${asked.name} as read`);
         break;
+      case 'microsoftTemplateName':
+        assert.deepEqual(
+          read.get(asked.name),
+          { critical: false, encoding: 'bmp', ...asked },
+          `${label}: ${asked.name} as read`,
+        );
+        break;
+      case 'microsoftTemplateInformation':
+      case 'microsoftSid':
+      case 'ocspNoCheck':
+      case 'signedCertificateTimestamps':
+        assert.deepEqual(read.get(asked.name), { critical: false, ...asked }, `${label}: ${asked.name} as read`);
+        break;
       case 'nameConstraints':
       case 'certificatePolicies':
+      case 'microsoftApplicationPolicies':
       case 'crlDistributionPoints':
       case 'authorityInfoAccess':
       case 'tlsFeature':
@@ -1985,6 +2011,7 @@ async function assertReadsBack(
   const compared = [
     ...[NAME_CONSTRAINTS, POLICY_CONSTRAINTS, INHIBIT_ANY_POLICY],
     ...[CERTIFICATE_POLICIES, CRL_DISTRIBUTION_POINTS, AUTHORITY_INFO_ACCESS, TLS_FEATURE],
+    ...LATER_EXTENSIONS,
   ];
   const written = (der: Uint8Array) => extensionList(der).filter(([id]) => compared.includes(id));
   const { extensions: options } = signOptionsFrom(parsed);
