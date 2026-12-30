@@ -1,14 +1,15 @@
 // The azure-key-vault backend with the stand-in client: what it asks for, what it refuses before it asks, and what it
 // makes of Azure's errors, whose texts here are Azure's own.
 import assert from 'node:assert/strict';
-import { createPublicKey, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { describe, test } from 'node:test';
+import { inspect } from 'node:util';
 import type { SignatureOptions } from 'node-pki-schema';
 import { FakeAzureKeyVault, azurePublicKey, restError } from '../test/differential/fake-azure-key-vault.ts';
 import { SIGNING_CASES, choiceFor, otherKey, testKey } from '../test/differential/keys.ts';
 import { rejects, rejectsWith } from '../test/differential/refusals.ts';
 import { azureKeyVaultKey, azureKeyVaultPublicKey, type AzureKeyVaultClient } from './azure-key-vault-key.ts';
-import { openSigningKey, type KeySettings } from './key-reference.ts';
+import { checkSigningKey, openSigningKey, prepareSigningKey, type KeySettings } from './key-reference.ts';
 
 const SIGN = 'Azure Key Vault sign';
 const VERSION = 'a'.repeat(32);
@@ -76,6 +77,25 @@ describe('azure-key-vault backend (stand-in client)', () => {
     await refusal(await testKey('RSA-PSS-2048'), {}, /has no RSA-PSS keys; use an RSA or EC key$/);
   });
 
+  test('a choice Azure has no signature for is refused before the client is asked for', async () => {
+    const key = await testKey('EC-P384');
+    const prepared = prepareSigningKey(
+      'test',
+      'ca.key',
+      checkSigningKey(
+        'test',
+        'ca.key',
+        { azureKeyVault: { keyId } },
+        { azureKeyVault: () => assert.fail('asked for the client') },
+      ),
+    );
+    const expected = { publicKey: createPublicKey(key), from: 'ca.certificate' };
+    assert.throws(
+      () => prepared.select(choiceFor(key, {}), expected),
+      rejects('UNSUPPORTED', /set signature\.hash to 'sha384'$/),
+    );
+  });
+
   test("a key that isn't the expected one", async () => {
     const vault = new FakeAzureKeyVault();
     const id = vault.add(await otherKey('EC-P256'));
@@ -141,7 +161,7 @@ describe('azure-key-vault backend (stand-in client)', () => {
       open(keyId, { azureKeyVault: () => Promise.reject(new Error('/secret/login.pem')) }, key),
       (error: unknown) => {
         rejectsWith('KEY_BACKEND_FAILED', step, /settings\.azureKeyVault failed/)(error);
-        assert.doesNotMatch(String(error), /secret/);
+        assert.doesNotMatch(inspect(error), /secret/);
         return true;
       },
     );
@@ -170,6 +190,8 @@ describe('what Azure answers', () => {
         ),
       ),
     );
+    for (const refusal of refusals)
+      assert.equal((refusal as Error).cause, undefined, 'the error itself is not passed on');
     const [first, second] = refusals.map(String);
     rejectsWith('KEY_BACKEND_FAILED', SIGN)(refusals[0]);
     rejectsWith('KEY_BACKEND_FAILED', 'Azure Key Vault getKey')(refusals[1]);
@@ -222,40 +244,99 @@ describe('what Azure answers', () => {
     }
   });
 
-  test('a timeout and an abort end the call at once, and stop the request', async () => {
+  test('an ECDSA signature of another length than r and s have is refused', async () => {
+    for (const [kind, hash, size] of [
+      ['EC-P256', 'sha256', 64],
+      ['EC-P384', 'sha384', 96],
+      ['EC-P521', 'sha512', 132],
+    ] as const) {
+      const key = await testKey(kind);
+      const raw = sign(hash, data, { key, dsaEncoding: 'ieee-p1363' });
+      const half = size / 2;
+      const signWith = (signature: Uint8Array) =>
+        azureKeyVaultKey({ sign: () => Promise.resolve(signature) }, keyId, createPublicKey(key), 'fix', 1000).sign(
+          data,
+          choiceFor(key, { hash }),
+        );
+      assert.ok((await signWith(raw)).length > 0);
+      // the first one's halves are r and s all the same, with a zero octet too many
+      const odd = Buffer.concat([raw.subarray(0, half), Buffer.of(0), raw.subarray(half)]);
+      for (const wrong of [odd, raw.subarray(1), sign(hash, data, key)]) {
+        await assert.rejects(
+          signWith(wrong),
+          rejectsWith('KEY_BACKEND_FAILED', SIGN, new RegExp(`of ${wrong.length} bytes instead of ${size}; check`)),
+          kind,
+        );
+      }
+    }
+  });
+
+  /** A request the vault never answers, which notes its signal and ends as the SDK does, with an error of its own */
+  const unanswered = (signals: AbortSignal[], abortSignal: AbortSignal) => {
+    signals.push(abortSignal);
+    return new Promise<never>((_, reject) => {
+      abortSignal.addEventListener('abort', () => {
+        reject(new Error('The operation was aborted.'));
+      });
+    });
+  };
+
+  test('a timeout and an abort end either call at once, and stop the request', async () => {
+    const key = await testKey('RSA-2048');
+    const publicKey = createPublicKey(key);
+    const signals: AbortSignal[] = [];
+    const client: AzureKeyVaultClient = {
+      sign: (...[, , , { abortSignal }]) => unanswered(signals, abortSignal),
+      getPublicKey: (_, { abortSignal }) => unanswered(signals, abortSignal),
+    };
+    const calls: [step: string, call: (timeout: number, signal?: AbortSignal) => Promise<unknown>][] = [
+      [
+        SIGN,
+        (timeout, signal) =>
+          azureKeyVaultKey(client, keyId, publicKey, 'fix', timeout).sign(
+            data,
+            choiceFor(key, {}),
+            signal && { signal },
+          ),
+      ],
+      ['Azure Key Vault getKey', (timeout, signal) => azureKeyVaultPublicKey(client, keyId, timeout, signal)],
+    ];
+    for (const [step, call] of calls) {
+      signals.length = 0;
+      await assert.rejects(call(20), rejectsWith('TIMEOUT', step, /didn't answer within 20 ms/));
+      const controller = new AbortController();
+      const reason = new Error('enough');
+      setTimeout(() => {
+        controller.abort(reason);
+      }, 20);
+      await assert.rejects(call(5000, controller.signal), (error: unknown) => {
+        rejectsWith('ABORTED', step)(error);
+        assert.equal((error as Error).cause, reason);
+        return true;
+      });
+      assert.deepEqual(
+        signals.map(({ aborted }) => aborted),
+        [true, true],
+      );
+    }
+  });
+
+  test('a request the vault refused is not stopped: the SDK may still renew the token with its signal', async () => {
     const key = await testKey('RSA-2048');
     const signals: AbortSignal[] = [];
     const client = {
       sign: (...[, , , { abortSignal }]: Parameters<AzureKeyVaultClient['sign']>) => {
         signals.push(abortSignal);
-        // as the SDK does, which rejects with an error of its own
-        return new Promise<Uint8Array>((_, reject) => {
-          abortSignal.addEventListener('abort', () => {
-            reject(new Error('The operation was aborted.'));
-          });
-        });
+        return Promise.reject(restError(403, 'Forbidden'));
       },
     };
-    const sign = (timeout: number, signal?: AbortSignal) =>
-      azureKeyVaultKey(client, keyId, createPublicKey(key), 'fix', timeout).sign(
-        data,
-        choiceFor(key, {}),
-        signal && { signal },
-      );
-    await assert.rejects(sign(20), rejectsWith('TIMEOUT', SIGN, /didn't answer within 20 ms/));
-    const controller = new AbortController();
-    const reason = new Error('enough');
-    setTimeout(() => {
-      controller.abort(reason);
-    }, 20);
-    await assert.rejects(sign(30_000, controller.signal), (error: unknown) => {
-      rejectsWith('ABORTED', SIGN)(error);
-      assert.equal((error as Error).cause, reason);
-      return true;
-    });
+    await assert.rejects(
+      azureKeyVaultKey(client, keyId, createPublicKey(key), 'fix', 1000).sign(data, choiceFor(key, {})),
+      { code: 'KEY_BACKEND_FAILED' },
+    );
     assert.deepEqual(
       signals.map(({ aborted }) => aborted),
-      [true, true],
+      [false],
     );
   });
 });

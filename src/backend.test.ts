@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { describe, test } from 'node:test';
+import { signingKey } from './backend.ts';
 import { Signer2Error } from './errors.ts';
 import { openSigningKey } from './key-reference.ts';
 import { checkedSignature } from './signature.ts';
@@ -45,6 +46,30 @@ describe('sign() checks its own arguments', () => {
       const signature = await key.sign(data, { scheme: 'ecdsa', hash: 'sha256', hashGiven: false });
       assert.ok(signature.length > 0);
       assert.ok(publicKey);
+    });
+  }
+});
+
+describe('a signal aborted while the backend signs', () => {
+  const reason = new Error('enough');
+  const choice = { scheme: 'ecdsa', hash: 'sha256', hashGiven: false } as const;
+  for (const verified of [true, false]) {
+    test(`the signature is dropped, ${verified ? 'verified' : 'and not verified'}`, async () => {
+      const controller = new AbortController();
+      const key = signingKey({
+        backend: verified ? 'google-kms' : 'software',
+        publicKey,
+        ...(verified && { verify: { fix: 'fix' } }),
+        sign: (bytes) => {
+          controller.abort(reason);
+          return Promise.resolve(sign('sha256', bytes, privateKey));
+        },
+      });
+      await assert.rejects(key.sign(data, choice, { signal: controller.signal }), (error: unknown) => {
+        refused('ABORTED', /stopped by the caller/)(error);
+        assert.equal((error as Error).cause, reason);
+        return true;
+      });
     });
   }
 });

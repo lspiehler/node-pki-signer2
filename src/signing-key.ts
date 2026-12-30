@@ -42,8 +42,9 @@ export interface SigningKey {
 
 export interface SignCallOptions {
   /**
-   * stops the signature: an openssl child is killed and a KMS call abandoned (ABORTED). A PKCS#11 signature through
-   * pkcs11js can't be stopped once it started, so the signal is only checked before it starts.
+   * stops the signature (ABORTED): an openssl child is killed, a request to Azure Key Vault ended and a call to Google
+   * Cloud KMS abandoned. A signature by node:crypto or through pkcs11js can't be stopped once it started, and is dropped
+   * when it is made.
    */
   signal?: AbortSignal;
 }

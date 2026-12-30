@@ -307,8 +307,7 @@ const request = await csr.create({
 - **Signature** - `signature: { hash, padding }`, both optional. `hash` is `sha256`, `sha384` or `sha512`, for RSA and EC
   keys only, and `padding` is `'pkcs1'` (the default) or `'pss'`, for RSA keys only. **The default hash is sha256 for
   every RSA and EC key**, whatever its size or curve, except an RSA-PSS key whose own parameters name another. A key on
-  P-384 or P-521 in a cloud key service signs only with the hash of its curve, so once such keys are supported they need
-  `sha384` or `sha512` here
+  P-384 or P-521 in Azure Key Vault signs only with the hash of its curve, so it needs `sha384` or `sha512` here
 
 [node-openssl-cert3's README](https://github.com/lspiehler/node-openssl-cert3#csrs) describes these options in more
 detail.

@@ -56,8 +56,8 @@ export interface KeySettings {
   /** the openssl binary of the openssl backends; default `openssl` on the PATH */
   openssl?: string;
   /**
-   * milliseconds each run of openssl, call to KMS and start of the KMS client may take; default 30000. pkcs11js can't
-   * be stopped once it signs
+   * milliseconds each run of openssl, request to Google Cloud KMS or Azure Key Vault and start of their clients may
+   * take; default 30000. pkcs11js can't be stopped once it signs
    */
   timeout?: number;
   /**
