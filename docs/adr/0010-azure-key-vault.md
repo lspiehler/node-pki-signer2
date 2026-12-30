@@ -38,6 +38,7 @@ a request, and needs a credential that is usually made with `@azure/identity`.
    those of `@azure/identity` with a certificate or a secret don't take the signal. Such a request may run on for a moment, and
    its answer is not used to sign. A request the vault answered, a refusal too, is not ended: the SDK may still renew a
    token that is about to expire with the request's signal, and an ended one makes it try again every 3 seconds.
+   After a timeout or an abort that can still happen, for the 2 minutes such a token has left at most.
 7. **Errors:** Azure's own message is kept, since it names the key, the caller and the missing permission, and the fix
    follows it. The names can include the caller's application, address and resource
    group. An error from the credential can hold paths and settings, so only Microsoft's error number (`AADSTS…`) is

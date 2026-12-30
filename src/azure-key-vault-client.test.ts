@@ -54,6 +54,15 @@ test('one client for each credential, a start that failed is tried again, and wh
     ['getKey', 'ca-1', { ...options, version: VERSION }],
   ]);
   assert.equal(logins.length, 2);
+
+  calls.length = 0;
+  const other = keyId.replace('/ca-1/', '/ca-2/');
+  await Promise.all([other, other.toUpperCase(), other].map((id) => client.sign(id, 'RS256', digest, options)));
+  assert.deepEqual(
+    calls.map((call: unknown[]) => call[0]),
+    ['CryptographyClient', 'sign', 'sign', 'sign'],
+    'the first signatures with a key, made at the same time, share its login',
+  );
   for (const login of logins) {
     const token = await login.getToken(['scope'], { tenantId: 't' });
     assert.deepEqual(token, await mine.getToken(['scope'], { tenantId: 't' }), 'asked as the SDK asks it');

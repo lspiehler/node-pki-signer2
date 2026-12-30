@@ -187,7 +187,7 @@ export function azureKeyVaultKey(
         throw new Signer2Error(
           'KEY_BACKEND_FAILED',
           SIGN,
-          `Azure Key Vault returned a signature of ${signature.length} bytes instead of ${size}; check that the client settings.azureKeyVault returns gives r and s one after the other`,
+          `Azure Key Vault returned a signature of ${signature.length} bytes instead of ${size}; check settings.azureKeyVault, whose client must give r and s one after the other`,
         );
       }
       return ecdsaSignature(signature);
@@ -360,6 +360,8 @@ async function startClient(credential: AzureCredential): Promise<AzureKeyVaultCl
   const login = loginOf(credential);
   // The SDK's objects for the keys signed with last. Each keeps its login to the vault, which saves a request.
   const keys = new Map<string, InstanceType<typeof CryptographyClient>>();
+  // Those of keys that haven't signed yet, while a signature is under way: the ones started beside it share its login
+  const starting = new Map<string, InstanceType<typeof CryptographyClient>>();
   return {
     sign: withSigner2Errors(async (keyId, algorithm, digest, options) => {
       const { vault, name } = partsOf(SIGN, keyId);
@@ -368,8 +370,16 @@ async function startClient(credential: AzureCredential): Promise<AzureKeyVaultCl
       // Given only the identifier, the SDK reads the key first and from then on refuses by the dates and operations it
       // had then, also after its owner changed them. Given a key without any, it leaves that to the vault.
       const key =
-        keys.get(id) ?? new CryptographyClient({ id: keyId, name, properties: { name, vaultUrl: vault } }, login);
-      const { result } = await key.sign(algorithm, digest, options);
+        keys.get(id) ??
+        starting.get(id) ??
+        new CryptographyClient({ id: keyId, name, properties: { name, vaultUrl: vault } }, login);
+      if (!keys.has(id)) starting.set(id, key);
+      let result: Uint8Array;
+      try {
+        ({ result } = await key.sign(algorithm, digest, options));
+      } finally {
+        if (starting.get(id) === key) starting.delete(id);
+      }
       // Only a key that signed is remembered, so identifiers that don't work push out none that do. The one used last
       // goes to the end.
       keys.delete(id);
