@@ -3,7 +3,7 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
-## 0.3.1, unreleased
+## 0.3.1, 2026-12-30
 
 - The client of `createAzureKeyVaultClient` checks the key identifier itself, and refuses one that isn't a key version in
   a vault with `INVALID_OPTION`. Used without a key reference, it sent a request to any host the identifier named, without
