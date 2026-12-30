@@ -182,8 +182,8 @@ const issued = await certificate.sign(
   are the key permissions Sign and Get
 - **EC keys** - Each curve signs with one hash. The default is sha256, so set `signature: { hash: 'sha384' }` for a key on
   P-384, and `sha512` for P-521
-- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR two. The first signature with a key and
-  each CSR also ask the vault how to log in, which is one more
+- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR two. Each CSR, and each signature with a
+  key until one succeeds, also asks the vault how to log in, which is one more
 
 ### Key settings
 
@@ -307,8 +307,7 @@ const request = await csr.create({
 - **Signature** - `signature: { hash, padding }`, both optional. `hash` is `sha256`, `sha384` or `sha512`, for RSA and EC
   keys only, and `padding` is `'pkcs1'` (the default) or `'pss'`, for RSA keys only. **The default hash is sha256 for
   every RSA and EC key**, whatever its size or curve, except an RSA-PSS key whose own parameters name another. A key on
-  P-384 or P-521 in a cloud key service signs only with the hash of its curve, so once such keys are supported they need
-  `sha384` or `sha512` here
+  P-384 or P-521 in Azure Key Vault signs only with the hash of its curve, so it needs `sha384` or `sha512` here
 
 [node-openssl-cert3's README](https://github.com/lspiehler/node-openssl-cert3#csrs) describes these options in more
 detail.

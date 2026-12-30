@@ -24,13 +24,16 @@ const FORBIDDEN =
 
 describe('the client with the real SDK', () => {
   const asked: string[] = [];
+  /** The paths asked for, which name the key, its version and the operation */
+  const paths = new Set<string>();
   /** What the vault answers a signed-in request to sign with, instead of a signature */
   let refusal: [status: number, message: string] | undefined;
   const server = http.createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
-      const { method = '', headers } = request;
+      const { method = '', headers, url = '' } = request;
+      paths.add(url.replace(/\?.*/, ''));
       const signedIn = headers.authorization !== undefined;
       asked.push(`${method}${signedIn ? '' : ' without a token'}`);
       const send = (status: number, body: object) => {
@@ -83,6 +86,7 @@ describe('the client with the real SDK', () => {
   });
   beforeEach(() => {
     asked.length = 0;
+    paths.clear();
     refusal = undefined;
   });
 
@@ -106,13 +110,14 @@ describe('the client with the real SDK', () => {
 
   test('signs without reading the key, so an expiry date it once had never counts, and logs in once', async () => {
     const mine = credential();
-    await signWith(mine);
+    await signWith(mine, keyId(7));
     assert.deepEqual(asked, ['POST without a token', 'POST']);
-    await signWith(mine);
+    assert.deepEqual([...paths], [`${new URL(keyId(7)).pathname}/sign`]);
+    await signWith(mine, keyId(7));
     assert.deepEqual(asked.slice(2), ['POST']);
     assert.ok(mine.signals.length > 0);
     assert.ok(
-      mine.signals.every((signal) => signal?.aborted !== true),
+      mine.signals.every((signal) => signal?.aborted === false),
       'a request that was answered is not stopped: the SDK may still renew the token with its signal',
     );
   });
@@ -131,11 +136,23 @@ describe('the client with the real SDK', () => {
     assert.deepEqual(asked.slice(1), ['POST without a token', 'POST'], 'the one used longest ago was dropped');
   });
 
+  test('a key that never signed takes no place, and neither does another spelling of one that did', async () => {
+    const mine = credential();
+    await signWith(mine, keyId(0));
+    refusal = [404, 'No such key'];
+    for (let n = 1; n <= 100; n++) await assert.rejects(signWith(mine, keyId(n)), { code: 'KEY_BACKEND_FAILED' });
+    refusal = undefined;
+    asked.length = 0;
+    await signWith(mine, keyId(0).replace('v-1.', 'V-1.').replace('/ca/', '/CA/'));
+    assert.deepEqual(asked, ['POST']);
+  });
+
   test('reads a public key', async () => {
     const client = await createAzureKeyVaultClient(credential());
-    const publicKey = await azureKeyVaultPublicKey(client, keyId(), 10_000, undefined);
+    const publicKey = await azureKeyVaultPublicKey(client, keyId(7), 10_000, undefined);
     assert.ok(publicKey.equals(createPublicKey(await testKey('RSA-2048'))));
     assert.deepEqual(asked, ['GET without a token', 'GET']);
+    assert.deepEqual([...paths], [new URL(keyId(7)).pathname]);
   });
 
   test("the vault's refusal, and a credential's", async () => {
@@ -147,14 +164,18 @@ describe('the client with the real SDK', () => {
         /not authorized .* Action: 'Microsoft\.KeyVault.*'; check the credential's permissions/,
       ),
     );
-    const failing = credential(() => Promise.reject(new Error('no login at /secret/login.pem')));
-    await assert.rejects(
-      signWith(failing),
-      rejects(
-        'KEY_BACKEND_FAILED',
-        /^Azure Key Vault sign: no access token for the vault; check the credential [^/]*$/,
-      ),
-    );
+    // the second is what a credential gives that sends its requests as the SDK does
+    for (const name of ['Error', 'RestError']) {
+      const failed = Object.assign(new Error('no login at /secret/login.pem'), { name });
+      await assert.rejects(
+        signWith(credential(() => Promise.reject(failed))),
+        rejects(
+          'KEY_BACKEND_FAILED',
+          /^Azure Key Vault sign: no access token for the vault; check the credential [^/]*$/,
+        ),
+        name,
+      );
+    }
   });
 
   test("a timeout stops the SDK's repeats too", async () => {

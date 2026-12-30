@@ -6,7 +6,7 @@ import { checkFields, checkText } from 'node-pki-schema/internal';
 import { signingKey } from './backend.ts';
 import { checkClientSetting, cloudClient, type CloudService } from './cloud-client.ts';
 import { ecdsaSignature } from './der-writer.ts';
-import { Signer2Error } from './errors.ts';
+import { Signer2Error, withSigner2Errors } from './errors.ts';
 import { fixFor, invalid, needExpected, type KeyKind } from './key-kind.ts';
 import { readPublicKey } from './read-public-key.ts';
 import type { SigningKey } from './signing-key.ts';
@@ -72,7 +72,9 @@ export const azureKeyVaultKeys: KeyKind<{ azureKeyVault: AzureKeyVaultKey }, Azu
   },
 
   checkReference(step, path, reference) {
-    const keyId = checkKeyId(step, path, reference);
+    const fields = checkFields(step, path, reference, ['azureKeyVault']);
+    const { keyId: given } = checkFields(step, `${path}.azureKeyVault`, fields.azureKeyVault, ['keyId']);
+    const keyId = checkKeyId(step, `${path}.azureKeyVault.keyId`, given);
     return ({ azureKeyVault, timeout }) => {
       const client = (signal: AbortSignal | undefined) => cloudClient(SERVICE, azureKeyVault, timeout, signal);
       return {
@@ -96,31 +98,32 @@ export const azureKeyVaultKeys: KeyKind<{ azureKeyVault: AzureKeyVaultKey }, Azu
 };
 
 // The vaults of Azure's public cloud, of Azure in China and of Azure Government. The host is checked because the client
-// sends requests to it: a key reference can't make it call any other server.
+// sends requests to it: a key identifier can't make it call any other server, in a key reference or given to the client.
 const KEY_ID =
   /^https:\/\/[a-z0-9-]{3,24}\.vault\.(?:azure\.net|azure\.cn|usgovcloudapi\.net)\/keys\/[a-z0-9-]{1,127}\/[a-f0-9]{32}$/i;
 
-function checkKeyId(step: string, path: string, reference: unknown): string {
-  const fields = checkFields(step, path, reference, ['azureKeyVault']);
-  const { keyId } = checkFields(step, `${path}.azureKeyVault`, fields.azureKeyVault, ['keyId']);
-  checkText(step, `${path}.azureKeyVault.keyId`, keyId);
+function checkKeyId(step: string, path: string, keyId: unknown): string {
+  checkText(step, path, keyId);
   if (!KEY_ID.test(keyId)) {
     throw invalid(
       step,
-      `${path}.azureKeyVault.keyId must be a key identifier with its version, https://VAULT.vault.azure.net/keys/NAME/VERSION`,
+      `${path} must be a key identifier with its version, https://VAULT.vault.azure.net/keys/NAME/VERSION`,
     );
   }
   return keyId;
 }
 
 const SIGN = 'Azure Key Vault sign';
+const GET_KEY = 'Azure Key Vault getKey';
 
-// the one hash Azure signs with for each curve (ES256, ES384 and ES512)
-const CURVE_HASHES: Readonly<Record<string, Hash>> = {
-  prime256v1: 'sha256',
-  secp384r1: 'sha384',
-  secp521r1: 'sha512',
+// the one hash Azure signs with for each curve (ES256, ES384 and ES512), and how many bytes r and s have together
+const CURVES: Readonly<Record<string, { hash: Hash; signature: number }>> = {
+  prime256v1: { hash: 'sha256', signature: 64 },
+  secp384r1: { hash: 'sha384', signature: 96 },
+  secp521r1: { hash: 'sha512', signature: 132 },
 };
+
+const curveOf = (publicKey: KeyObject) => publicKey.asymmetricKeyDetails?.namedCurve ?? 'an unnamed curve';
 
 /** How Azure names a signature choice, or its refusal of one it can't sign with this key */
 function algorithmFor(choice: SignatureChoice, publicKey: KeyObject): AzureKeyVaultAlgorithm | Signer2Error {
@@ -133,8 +136,8 @@ function algorithmFor(choice: SignatureChoice, publicKey: KeyObject): AzureKeyVa
   }
   const bits = choice.hash.slice(3) as '256' | '384' | '512';
   if (choice.scheme !== 'ecdsa') return `${choice.scheme === 'pss' ? 'PS' : 'RS'}${bits}`;
-  const curve = publicKey.asymmetricKeyDetails?.namedCurve ?? 'an unnamed curve';
-  const hash = CURVE_HASHES[curve];
+  const curve = curveOf(publicKey);
+  const hash = CURVES[curve]?.hash;
   if (hash === choice.hash) return `ES${bits}`;
   return new Signer2Error(
     'UNSUPPORTED',
@@ -178,7 +181,16 @@ export function azureKeyVaultKey(
       if (!(signature instanceof Uint8Array) || signature.length === 0) {
         throw new Signer2Error('KEY_BACKEND_FAILED', SIGN, 'Azure Key Vault returned no signature; try again');
       }
-      return choice.scheme === 'ecdsa' ? ecdsaSignature(signature) : signature;
+      if (choice.scheme !== 'ecdsa') return signature;
+      const size = CURVES[curveOf(publicKey)]?.signature;
+      if (signature.length !== size) {
+        throw new Signer2Error(
+          'KEY_BACKEND_FAILED',
+          SIGN,
+          `Azure Key Vault returned a signature of ${signature.length} bytes instead of ${size}; check settings.azureKeyVault, whose client must give r and s one after the other`,
+        );
+      }
+      return ecdsaSignature(signature);
     },
   });
 }
@@ -190,9 +202,8 @@ export async function azureKeyVaultPublicKey(
   timeout: number,
   signal: AbortSignal | undefined,
 ): Promise<KeyObject> {
-  const step = 'Azure Key Vault getKey';
-  const given = await ask(step, timeout, signal, (abortSignal) => client.getPublicKey(keyId, { abortSignal }));
-  return readPublicKey(step, () => createPublicKey({ key: jsonWebKey(given), format: 'jwk' }));
+  const given = await ask(GET_KEY, timeout, signal, (abortSignal) => client.getPublicKey(keyId, { abortSignal }));
+  return readPublicKey(GET_KEY, () => createPublicKey({ key: jsonWebKey(given), format: 'jwk' }));
 }
 
 /** The key as node:crypto reads one. A key in an HSM has a kty of its own, and secp256k1 the name Azure gave it first */
@@ -226,8 +237,9 @@ async function ask<T>(
       signal,
     );
   } catch (error) {
-    // Only here: after an answer the SDK may still renew the credential's token with the request's signal
-    givenUp.abort();
+    // Only a request nobody waits for any more: after an answer, a refusal too, the SDK may still renew the
+    // credential's token with the request's signal, and once that is aborted it would try again every 3 seconds
+    if (error instanceof Signer2Error && (error.code === 'TIMEOUT' || error.code === 'ABORTED')) givenUp.abort();
     throw azureKeyVaultFailure(step, error);
   }
 }
@@ -309,15 +321,29 @@ export function createAzureKeyVaultClient(credential: AzureCredential): Promise<
   return client;
 }
 
-/** A checked key identifier's parts */
-function partsOf(keyId: string): { vault: string; name: string; version: string } {
-  const { origin, pathname } = new URL(keyId);
+/** A key identifier's parts, checked here too: the client is exported, so its caller may have checked nothing */
+function partsOf(step: string, keyId: string): { vault: string; name: string; version: string } {
+  const { origin, pathname } = new URL(checkKeyId(step, 'keyId', keyId));
   const [, , name = '', version = ''] = pathname.split('/');
   return { vault: origin, name, version };
 }
 
 /** How many keys a client remembers: key identifiers can come from users, and each remembered one takes about 16 KB */
 const MAX_KEYS = 100;
+
+/**
+ * The credential as the SDK gets it. Its errors lose their name: one called RestError, from a credential that sends
+ * requests of its own, would pass for the vault's, whose message is kept
+ */
+const loginOf = (credential: AzureCredential): AzureCredential => ({
+  async getToken(scopes, options) {
+    try {
+      return await credential.getToken(scopes, options);
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : 'no token', { cause: error });
+    }
+  },
+});
 
 async function startClient(credential: AzureCredential): Promise<AzureKeyVaultClient> {
   let azure: KeyVaultKeys;
@@ -331,30 +357,42 @@ async function startClient(credential: AzureCredential): Promise<AzureKeyVaultCl
     );
   }
   const { CryptographyClient, KeyClient } = azure;
+  const login = loginOf(credential);
   // The SDK's objects for the keys signed with last. Each keeps its login to the vault, which saves a request.
   const keys = new Map<string, InstanceType<typeof CryptographyClient>>();
-  const keyFor = (keyId: string) => {
-    // Given only the identifier, the SDK reads the key first and from then on refuses by the dates and operations it had
-    // then, also after its owner changed them. Given a key without any, it leaves that to the vault.
-    const { vault, name } = partsOf(keyId);
-    const key =
-      keys.get(keyId) ?? new CryptographyClient({ id: keyId, name, properties: { name, vaultUrl: vault } }, credential);
-    // the one used last goes to the end
-    keys.delete(keyId);
-    keys.set(keyId, key);
-    for (const oldest of keys.keys()) {
-      if (keys.size <= MAX_KEYS) break;
-      keys.delete(oldest);
-    }
-    return key;
-  };
+  // Those of keys that haven't signed yet, while a signature is under way: the ones started beside it share its login
+  const starting = new Map<string, InstanceType<typeof CryptographyClient>>();
   return {
-    async sign(keyId, algorithm, digest, options) {
-      return (await keyFor(keyId).sign(algorithm, digest, options)).result;
-    },
-    async getPublicKey(keyId, options) {
-      const { vault, name, version } = partsOf(keyId);
-      return (await new KeyClient(vault, credential).getKey(name, { ...options, version })).key ?? {};
-    },
+    sign: withSigner2Errors(async (keyId, algorithm, digest, options) => {
+      const { vault, name } = partsOf(SIGN, keyId);
+      // Azure reads an identifier in any case
+      const id = keyId.toLowerCase();
+      // Given only the identifier, the SDK reads the key first and from then on refuses by the dates and operations it
+      // had then, also after its owner changed them. Given a key without any, it leaves that to the vault.
+      const key =
+        keys.get(id) ??
+        starting.get(id) ??
+        new CryptographyClient({ id: keyId, name, properties: { name, vaultUrl: vault } }, login);
+      if (!keys.has(id)) starting.set(id, key);
+      let result: Uint8Array;
+      try {
+        ({ result } = await key.sign(algorithm, digest, options));
+      } finally {
+        if (starting.get(id) === key) starting.delete(id);
+      }
+      // Only a key that signed is remembered, so identifiers that don't work push out none that do. The one used last
+      // goes to the end.
+      keys.delete(id);
+      keys.set(id, key);
+      for (const oldest of keys.keys()) {
+        if (keys.size <= MAX_KEYS) break;
+        keys.delete(oldest);
+      }
+      return result;
+    }),
+    getPublicKey: withSigner2Errors(async (keyId, options) => {
+      const { vault, name, version } = partsOf(GET_KEY, keyId);
+      return (await new KeyClient(vault, login).getKey(name, { ...options, version })).key ?? {};
+    }),
   };
 }

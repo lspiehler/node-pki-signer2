@@ -28,8 +28,13 @@ export function signingKey(key: BackendKey): SigningKey {
       checkChoiceFits(choice, key.publicKey);
       stopIfAborted(step, signal);
       const signature = await key.sign(data, choice, signal);
-      if (key.verify === undefined) return signature;
-      return checkedSignature(key.backend, data, signature, choice, key.publicKey, key.verify.fix);
+      const checked =
+        key.verify === undefined
+          ? signature
+          : await checkedSignature(key.backend, data, signature, choice, key.publicKey, key.verify.fix);
+      // a signal aborted while a backend that can't be stopped signed, or while the signature was verified
+      stopIfAborted(step, signal);
+      return checked;
     }),
   };
 }

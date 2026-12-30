@@ -3,6 +3,22 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## 0.3.1, 2026-12-30
+
+- The client of `createAzureKeyVaultClient` checks the key identifier itself, and refuses one that isn't a key version in
+  a vault with `INVALID_OPTION`. Used without a key reference, it sent a request to any host the identifier named, without
+  a token
+- A request Azure Key Vault refused is no longer ended afterwards. With a token about to expire and a credential that
+  takes the signal, the SDK then asked for a new token every 3 seconds until the old one expired. After a timeout or an
+  abort it can still do so, for the 2 minutes the old token has left at most
+- `sign` of a key from `openSigningKey` rejects with `ABORTED`, on every backend, when the signal aborts while the
+  signature is made or verified. It returned the signature before. `certificate`, `csr` and `crl` did this already
+- An ECDSA signature from Azure Key Vault with another length than its curve's is refused with `KEY_BACKEND_FAILED`
+- The Azure Key Vault client keeps its login only for keys that signed, and one login for a key identifier written in
+  different case. Until a key has signed once, each attempt with it logs in again
+- The message of a credential's own error is never passed on. It was when the error had the name of the vault's own,
+  `RestError`
+
 ## 0.3.0, 2026-12-28
 
 - With node-pki-schema 0.4.0, whose changelog has the whole list. Its two new types, `SignedCertificateTimestamp` and

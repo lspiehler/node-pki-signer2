@@ -1,6 +1,6 @@
 {
   "name": "node-pki-signer2",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Native X.509 signing for Node.js: the options and results of node-openssl-cert3, built in-process with node:crypto, PKCS#11, Google Cloud KMS and Azure Key Vault keys",
   "type": "module",
   "exports": {
