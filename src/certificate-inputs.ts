@@ -87,7 +87,7 @@ export async function csrPublicKey(step: string, block: Uint8Array): Promise<Key
     // OpenSSL's -verify fails on a key it can't load, as on any signature it can't verify
     throw notVerified;
   }
-  const algorithm = csrSignature(signatureAlgorithm, { publicKey, algorithm: publicKeyAlgorithm });
+  const algorithm = csrSignature(signatureAlgorithm, { publicKey, spki, algorithm: publicKeyAlgorithm });
   if (algorithm.kind === 'not checked') {
     // OpenSSL fails one of these with unused bits before it would verify it, and so does signer2
     if (signature[0] !== 0) throw notVerified;

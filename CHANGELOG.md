@@ -3,6 +3,12 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## 0.3.2, unreleased
+
+- Parsing a certificate or CSR, and checking a CSR's RSA-PSS signature, take time in proportion to its size, whatever RSA key it holds. Before, a very
+  long public exponent kept the process busy, as the key's size came from node:crypto's `asymmetricKeyDetails`, whose
+  time grows with the square of the exponent's length
+
 ## 0.3.1, 2026-12-30
 
 - The client of `createAzureKeyVaultClient` checks the key identifier itself, and refuses one that isn't a key version in
