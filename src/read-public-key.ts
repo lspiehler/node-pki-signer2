@@ -1,5 +1,6 @@
-// The public key a token or KMS gives for a key signer2 can't read, for csr.create, which has no certificate to take it
-// from (ADR 0007). Every signature is then verified with it, so a public key that isn't the private key's makes no CSR.
+// The public key a token or KMS gives for a key signer2 can't read, for csr.create and selfSign, which have no certificate
+// to take it from (ADR 0007). Every signature is then verified with it, so a public key that isn't the private key's makes
+// no CSR and no certificate.
 import { createPublicKey, type KeyObject } from 'node:crypto';
 import { SIGNING_CURVE_OIDS, errorCode } from 'node-pki-schema/internal';
 import { Signer2Error } from './errors.ts';

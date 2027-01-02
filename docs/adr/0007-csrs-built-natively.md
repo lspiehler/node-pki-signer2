@@ -95,4 +95,4 @@ holds its key's public key, which signer2 has for a PEM key only (ADR 0003 decis
 - `npm test` reads a public key from a stand-in KMS client only. The live test reads one from Google's own service
   (`docs/live-tests.md`).
 - `GoogleKmsClient` has a second method, `getPublicKey`. `KeyManagementServiceClient` has it. A stand-in without it still
-  signs certificates, and csr.create gives `KEY_BACKEND_FAILED`.
+  signs with a CA certificate, and csr.create and selfSign give `KEY_BACKEND_FAILED`.

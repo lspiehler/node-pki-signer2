@@ -105,8 +105,8 @@ real token or service. [docs/live-tests.md](docs/live-tests.md) says how to test
 versions.
 
 A token or KMS never gives its key away, so **every signature it makes is verified** before you get the result: with the
-CA certificate's public key, or for a CSR with the public key read from the token or KMS. One that doesn't verify is
-`SIGNATURE_MISMATCH`.
+CA certificate's public key, or for a CSR or a self-signed certificate with the public key read from the token or KMS.
+One that doesn't verify is `SIGNATURE_MISMATCH`.
 
 ### PKCS#11 tokens
 

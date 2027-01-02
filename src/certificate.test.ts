@@ -10,6 +10,7 @@ import { CODES, LEAK, publicWriteRefused } from '../test/differential/host-refus
 import { rejects } from '../test/differential/refusals.ts';
 import { certificate, type SelfSignOptions } from './certificate.ts';
 import { Signer2Error } from './errors.ts';
+import type { GoogleKmsClient } from './google-kms-key.ts';
 
 const ed = generateKeyPairSync('ed25519').privateKey;
 const key = { pem: ed.export({ type: 'pkcs8', format: 'pem' }) as string };
@@ -219,6 +220,38 @@ describe('certificate.selfSign', () => {
     assert.equal(opened, 0);
     await assert.rejects(signing({}), rejects('KEY_BACKEND_FAILED', /settings\.googleKms failed to return/));
     assert.equal(opened, 1);
+  });
+
+  // the limit: a wait the abort doesn't end fails instead of hanging
+  test('an abort stops the wait for the public key and for the signature', { timeout: 10_000 }, async () => {
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publicPem = pair.publicKey.export({ type: 'spki', format: 'pem' }) as string;
+    const key = { googleKms: { keyVersion: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1' } };
+    for (const hanging of ['public key', 'signature']) {
+      const controller = new AbortController();
+      const asked: string[] = [];
+      const answer = <T>(what: string, value: T): Promise<T> => {
+        asked.push(what);
+        if (what !== hanging) return Promise.resolve(value);
+        setImmediate(() => {
+          controller.abort(new Error('the reason'));
+        });
+        return new Promise<T>(() => undefined);
+      };
+      const client: GoogleKmsClient = {
+        getPublicKey: () => answer('public key', [{ pem: publicPem }]),
+        asymmetricSign: () => answer('signature', [{}]),
+      };
+      await assert.rejects(
+        certificate.selfSign(root({ key, signal: controller.signal }), { googleKms: () => Promise.resolve(client) }),
+        (error: unknown) => {
+          rejects('ABORTED', /^self-sign certificate: stopped by the caller$/)(error);
+          assert.equal(((error as Error).cause as Error).message, 'the reason');
+          return true;
+        },
+      );
+      assert.equal(asked.at(-1), hanging);
+    }
   });
 
   test('refuses a key reference that isn’t right with INVALID_OPTION, before the content', async () => {
