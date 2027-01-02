@@ -55,9 +55,12 @@ const rsaPss2049 = createPublicKey({
   type: 'spki',
 });
 
+const spkiOf = (key: KeyObject) => key.export({ format: 'der', type: 'spki' });
+
 /** An RSA-PSS key restricted as these parts say, or an RSA-PSS key with these raw parameters */
 const restricted = (restriction: Parts | Uint8Array, publicKey: KeyObject = rsaPss): CsrKey => ({
   publicKey,
+  spki: spkiOf(publicKey),
   algorithm: { oid: PSS, parameters: restriction instanceof Uint8Array ? restriction : parameters(restriction) },
 });
 
@@ -72,6 +75,14 @@ describe('RSASSA-PSS, decided as OpenSSL decides it', () => {
     const key = restricted(sha256Pss);
     assert.equal(decide(key, sha256Pss), 'check');
     assert.equal(decide(key, { ...sha256Pss, hash: SHA384 }), 'not verified');
+  });
+
+  test("a restricted key's size never comes from asymmetricKeyDetails, whose time grows with its exponent", (t) => {
+    const key = restricted(sha256Pss);
+    const prototype = Object.getPrototypeOf(key.publicKey) as KeyObject;
+    const details = t.mock.getter(prototype, 'asymmetricKeyDetails');
+    assert.equal(decide(key, sha256Pss), 'check');
+    assert.equal(details.mock.callCount(), 0);
   });
 
   test('a key restricted to a salt length takes no shorter one (node:crypto refuses it first)', () => {
@@ -119,7 +130,7 @@ describe('RSASSA-PSS, decided as OpenSSL decides it', () => {
   test('a negative salt length refuses, in the CSR and in the restriction (node:crypto refuses the CSR one first)', () => {
     assert.equal(
       decide(
-        { publicKey: rsa, algorithm: { oid: '1.2.840.113549.1.1.1', parameters: undefined } },
+        { publicKey: rsa, spki: spkiOf(rsa), algorithm: { oid: '1.2.840.113549.1.1.1', parameters: undefined } },
         { ...sha256Pss, salt: integer('ff') },
       ),
       'not verified',
@@ -128,7 +139,7 @@ describe('RSASSA-PSS, decided as OpenSSL decides it', () => {
   });
 
   test("an RSA key by X.500's identifier (2.5.8.1.1) is an RSA key, as OpenSSL loads it", () => {
-    const key = { publicKey: rsa, algorithm: { oid: '2.5.8.1.1', parameters: undefined } };
+    const key = { publicKey: rsa, spki: spkiOf(rsa), algorithm: { oid: '2.5.8.1.1', parameters: undefined } };
     assert.equal(decide(key, sha256Pss), 'check');
     assert.equal(decide(key, { ...sha256Pss, mgf: SHA1 }), 'not checked');
   });

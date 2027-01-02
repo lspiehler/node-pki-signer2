@@ -7,6 +7,7 @@ import { PUBLIC_KEY_OIDS, signatureAlgorithmIdentifier, type ParsedSignatureAlgo
 import { SIGNATURE_ALGORITHM_OIDS } from 'node-pki-schema/internal';
 import { ANY, BerError, berToDER, sequence, value, type Field, type Shape } from './parse/ber.ts';
 import { DerError, children, content, oidText, readTlv, smallInteger, take, type Tlv } from './parse/der.ts';
+import { rsaModulusBits } from './parse/rsa-modulus.ts';
 import type { NodeSignature } from './signature.ts';
 
 /**
@@ -80,6 +81,8 @@ const SIGNATURES = new Map<string, NodeSignature>([
 /** The CSR's public key: as node:crypto loaded it, and its SubjectPublicKeyInfo algorithm as the CSR holds it */
 export interface CsrKey {
   publicKey: KeyObject;
+  /** the SubjectPublicKeyInfo it was loaded from */
+  spki: Uint8Array;
   /** the algorithm's object identifier, and its parameters as sent */
   algorithm: { oid: string; parameters: Uint8Array | undefined };
 }
@@ -250,7 +253,7 @@ function restrictionOf(key: CsrKey): Restriction | undefined {
   if (hash === undefined || mgfHash === undefined || saltLength === undefined) return undefined;
   const size = RESTRICTION_HASHES.get(hash);
   if (size === undefined || !RESTRICTION_HASHES.has(mgfHash)) return undefined;
-  const bits = key.publicKey.asymmetricKeyDetails?.modulusLength ?? 0;
+  const bits = rsaModulusBits(key.publicKey, key.spki);
   const maxSaltLength = ((bits + 7) >> 3) - size - ((bits & 7) === 1 ? 1 : 0);
   return saltLength > maxSaltLength ? undefined : { hash, mgfHash, saltLength };
 }

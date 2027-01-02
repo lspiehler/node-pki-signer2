@@ -53,6 +53,7 @@ import {
   readCertificate as findCertificate,
   readRequest as findRequest,
 } from './pem.ts';
+import { rsaModulusBits } from './rsa-modulus.ts';
 
 // certificates and CSRs as OpenSSL's templates read them (crypto/x509/x_x509.c, x_req.c, x_name.c, x_pubkey.c,
 // x_exten.c, x_attrib.c, crypto/asn1/x_algor.c, a_time.c), for ber.ts
@@ -290,14 +291,12 @@ const RSA_OIDS = new Set<string>([PUBLIC_KEY_OIDS.RSA, PUBLIC_KEY_OIDS['RSA-PSS'
 
 /**
  * An RSA key's modulus bits as OpenSSL counts them (BN_num_bits), from the key Node's OpenSSL loads as the openssl
- * binary loads it, or undefined when it can't load the key or its modulus is zero. Node gives RSA-PSS keys no JWK, so
- * the count is the loaded key's modulusLength.
+ * binary loads it, or undefined when it can't load the key or its modulus is zero
  */
 function rsaBits(spki: Uint8Array): number | undefined {
   try {
-    const bits = createPublicKey({ key: Buffer.from(spki), format: 'der', type: 'spki' }).asymmetricKeyDetails
-      ?.modulusLength;
-    return bits === undefined || bits === 0 ? undefined : bits;
+    const bits = rsaModulusBits(createPublicKey({ key: Buffer.from(spki), format: 'der', type: 'spki' }), spki);
+    return bits === 0 ? undefined : bits;
   } catch {
     return undefined;
   }
