@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { X509Certificate, createPrivateKey, generateKeyPairSync, sign as nodeSign } from 'node:crypto';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { describe, test } from 'node:test';
-import type { Extension, SelfSignOptions } from 'node-pki-schema';
+import type { Extension } from 'node-pki-schema';
 import { CODES, LEAK, publicWriteRefused } from '../test/differential/host-refusals.ts';
 import { rejects } from '../test/differential/refusals.ts';
-import { certificate } from './certificate.ts';
+import { certificate, type SelfSignOptions } from './certificate.ts';
 import { Signer2Error } from './errors.ts';
 
 const ed = generateKeyPairSync('ed25519').privateKey;
@@ -196,6 +196,29 @@ describe('certificate.selfSign', () => {
       assert.equal(error.cause, undefined);
       assert.ok(!error.message.includes(LEAK));
     }
+  });
+
+  test('opens a key on a token or in KMS only for a certificate it can write', async () => {
+    let opened = 0;
+    const kms = () => {
+      opened++;
+      return Promise.reject(new Error('the stand-in client is never used'));
+    };
+    const key = { googleKms: { keyVersion: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1' } };
+    const signing = (changes: Partial<SelfSignOptions>) =>
+      certificate.selfSign(root({ key, ...changes }), { googleKms: kms });
+    for (const [changes, code, pattern] of [
+      [{ subject: [[]] }, 'INVALID_OPTION', /subject\[0\]/],
+      [{ serialNumber: 'zz' }, 'INVALID_OPTION', /serialNumber/],
+      [{ signal: AbortSignal.abort() }, 'ABORTED', /stopped by the caller/],
+      // found only as the certificate is written
+      [{ subject: [[{ type: '2.5.4.99', value: 'ab' }]] }, 'INVALID_OPTION', /value is 2 characters/],
+    ] as [Partial<SelfSignOptions>, string, RegExp][]) {
+      await assert.rejects(signing(changes), rejects(code, pattern));
+    }
+    assert.equal(opened, 0);
+    await assert.rejects(signing({}), rejects('KEY_BACKEND_FAILED', /settings\.googleKms failed to return/));
+    assert.equal(opened, 1);
   });
 
   test('refuses a key reference that isn’t right with INVALID_OPTION, before the content', async () => {

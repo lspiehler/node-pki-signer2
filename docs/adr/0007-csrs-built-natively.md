@@ -40,7 +40,7 @@ holds its key's public key, which signer2 has for a PEM key only (ADR 0003 decis
    - **When** - The whole content is written once before the key is opened, so a request signer2 can't write never logs
      in or starts a KMS client. A signature the backend can't make (PSS on a token, any but sha256 with PKCS #1 v1.5
      in Google Cloud KMS) is refused after the public key is read, since the choice depends on it, and before anything is signed.
-   - **selfSign** - It still refuses such keys (ADR 0006 decision 10). It is its own change.
+   - **selfSign** - It does the same since 0.4.0 (ADR 0006 decision 10).
 4. signer2 makes what only OpenSSL's config keeps cert3 from making. The harness asserts each, and has OpenSSL make the
    same CSR asked another way:
    - **Attributes with an empty subject** - cert3 refuses them, since `req` with `-subj` reads no attributes from its

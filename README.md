@@ -156,7 +156,7 @@ const issued = await certificate.sign(
 - **Credentials** - `createGoogleKmsClient` makes one client for the process with Google's Application Default
   Credentials. With a function of your own, return the same client each time: it is called each time a key is loaded
 - **Permissions** - `cloudkms.cryptoKeyVersions.useToSign`, and for `csr.create`
-  `cloudkms.cryptoKeyVersions.viewPublicKey`
+  and `certificate.selfSign` `cloudkms.cryptoKeyVersions.viewPublicKey`
 - **Cost** - Google bills each signature. A certificate, CSR or CRL is one signature
 
 ### Azure Key Vault
@@ -177,13 +177,13 @@ const issued = await certificate.sign(
 - **Credentials** - Any credential of `@azure/identity`. There is one client for each credential object, so keep yours
   and don't make a new one for each call. `DefaultAzureCredential` also takes an `az login` of the machine, so name the
   one you mean
-- **Permissions** - `Microsoft.KeyVault/vaults/keys/sign/action`, and for `csr.create`
-  `Microsoft.KeyVault/vaults/keys/read`. The role Key Vault Crypto User has both. In a vault with access policies they
+- **Permissions** - `Microsoft.KeyVault/vaults/keys/sign/action`, and for `csr.create` and
+  `certificate.selfSign` `Microsoft.KeyVault/vaults/keys/read`. The role Key Vault Crypto User has both. In a vault with access policies they
   are the key permissions Sign and Get
 - **EC keys** - Each curve signs with one hash. The default is sha256, so set `signature: { hash: 'sha384' }` for a key on
   P-384, and `sha512` for P-521
-- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR two. Each CSR, and each signature with a
-  key until one succeeds, also asks the vault how to log in, which is one more
+- **Cost** - Azure bills each request. A certificate or CRL is one, and a CSR or self-signed certificate two. Each of
+  those two, and each signature with a key until one succeeds, also asks the vault how to log in, which is one more
 
 ### Key settings
 
@@ -323,8 +323,8 @@ detail.
 - **Validity** is two UTC times to the second. A certificate may outlive its CA, and limiting that is up to you
 - **Serial number** - `serialNumber` in hex, above zero and at most 20 bytes. Left out, 20 random bytes
 - `subject`, `ordering`, `stringEncoding` and `signature` work as they do for CSRs
-- **selfSign takes a PEM key only.** With a key on a token or in KMS it is refused with `UNSUPPORTED`. Such a key can
-  make a CSR, and sign with a CA certificate another CA issued for it
+- **selfSign takes any key `csr.create` takes**, so a root CA's key can be on a token or in KMS. The public key is
+  read from there
 
 ## CRLs
 

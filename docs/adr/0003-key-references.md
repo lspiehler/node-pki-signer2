@@ -82,8 +82,8 @@ keys on PKCS#11 tokens and in Google Cloud KMS, which node-pki-signer took as `p
      into checked values too. A key field left `undefined` is not taken for a token or KMS key.
 4. A key on a token or in KMS can't be read, so `expected: { publicKey, from }` must give the public KeyObject its
    signatures are checked against, and the option it comes from, such as the CA certificate. A PEM key's public key is compared with
-   `expected` once, when it is opened. csr.create has no such option to take it from, so it reads the public key from
-   the token or KMS (ADR 0007 decision 3). selfSign doesn't yet (ADR 0006 decision 10).
+   `expected` once, when it is opened. csr.create and selfSign have no such option to take it from, so they read the
+   public key from the token or KMS (ADR 0007 decision 3).
 5. `sign(data, choice, options)` checks its own arguments too, since a caller may build a choice without
    `chooseSignature`: `data` must be bytes, the scheme and hash must be the schema's (`md5` is refused, and no hash
    can become an openssl option), and the signal is checked with the schema's `checkSignal`.

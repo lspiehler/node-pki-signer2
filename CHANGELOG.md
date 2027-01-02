@@ -3,6 +3,11 @@
 Before 1.0 a minor release can hold breaking changes, and they are marked here. The README says which unions grow
 without that being a breaking change.
 
+## 0.4.0, unreleased
+
+- `certificate.selfSign` takes a key on a PKCS#11 token, in Google Cloud KMS or in Azure Key Vault, so a root CA's key can
+  be there. It was refused with `UNSUPPORTED` before. The public key is read from the token or KMS, as `csr.create` does
+
 ## 0.3.1, 2026-12-30
 
 - The client of `createAzureKeyVaultClient` checks the key identifier itself, and refuses one that isn't a key version in

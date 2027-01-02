@@ -284,8 +284,10 @@ number and signature, every extension node-pki-schema names, and any other given
    An algorithm OpenSSL doesn't verify (sha512-224WithRSA, sha512-256WithRSA, sm3WithRSA and DSA with SHA-384 fail
    its own CSRs) is `CSR_SIGNATURE_INVALID`, as in cert3. The few OpenSSL verifies and node:crypto can't check are
    `UNSUPPORTED` (decision 7).
-10. selfSign with a key on a token or in KMS is refused with `UNSUPPORTED`. csr.create reads the public key of such a
-    key (ADR 0007 decision 3), and a later PR has selfSign do the same.
+10. selfSign with a key on a token or in KMS reads the public key from there, as csr.create does and by the same
+    function (ADR 0007 decision 3). The certificate is written once before the key is opened, so one signer2 can't write
+    never logs in or starts a KMS client, and the signature is verified with the public key that was read. Until 0.4.0
+    such a key was refused with `UNSUPPORTED`.
 11. The CA certificate's PEM is found as `openssl req -x509 -CA` finds it in the file cert3 gives it, not as
     parseCertificate finds one on standard input (`readCaCertificateFile` in `src/parse/pem.ts`, on the same block
     reader). OSSL_STORE opens the file itself, so OpenSSL reads its lines with fgets: a NUL ends its line's text, and
