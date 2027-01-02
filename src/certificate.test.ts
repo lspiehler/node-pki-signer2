@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { X509Certificate, createPrivateKey, generateKeyPairSync, sign as nodeSign } from 'node:crypto';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { describe, test } from 'node:test';
-import type { Extension, SelfSignOptions } from 'node-pki-schema';
+import type { Extension } from 'node-pki-schema';
 import { CODES, LEAK, publicWriteRefused } from '../test/differential/host-refusals.ts';
 import { rejects } from '../test/differential/refusals.ts';
-import { certificate } from './certificate.ts';
+import { certificate, type SelfSignOptions } from './certificate.ts';
 import { Signer2Error } from './errors.ts';
+import type { GoogleKmsClient } from './google-kms-key.ts';
 
 const ed = generateKeyPairSync('ed25519').privateKey;
 const key = { pem: ed.export({ type: 'pkcs8', format: 'pem' }) as string };
@@ -195,6 +196,61 @@ describe('certificate.selfSign', () => {
       );
       assert.equal(error.cause, undefined);
       assert.ok(!error.message.includes(LEAK));
+    }
+  });
+
+  test('opens a key on a token or in KMS only for a certificate it can write', async () => {
+    let opened = 0;
+    const kms = () => {
+      opened++;
+      return Promise.reject(new Error('the stand-in client is never used'));
+    };
+    const key = { googleKms: { keyVersion: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1' } };
+    const signing = (changes: Partial<SelfSignOptions>) =>
+      certificate.selfSign(root({ key, ...changes }), { googleKms: kms });
+    for (const [changes, code, pattern] of [
+      [{ subject: [[]] }, 'INVALID_OPTION', /subject\[0\]/],
+      [{ serialNumber: 'zz' }, 'INVALID_OPTION', /serialNumber/],
+      [{ signal: AbortSignal.abort() }, 'ABORTED', /stopped by the caller/],
+      // found only as the certificate is written
+      [{ subject: [[{ type: '2.5.4.99', value: 'ab' }]] }, 'INVALID_OPTION', /value is 2 characters/],
+    ] as [Partial<SelfSignOptions>, string, RegExp][]) {
+      await assert.rejects(signing(changes), rejects(code, pattern));
+    }
+    assert.equal(opened, 0);
+    await assert.rejects(signing({}), rejects('KEY_BACKEND_FAILED', /settings\.googleKms failed to return/));
+    assert.equal(opened, 1);
+  });
+
+  // the limit: a wait the abort doesn't end fails instead of hanging
+  test('an abort stops the wait for the public key and for the signature', { timeout: 10_000 }, async () => {
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publicPem = pair.publicKey.export({ type: 'spki', format: 'pem' }) as string;
+    const key = { googleKms: { keyVersion: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1' } };
+    for (const hanging of ['public key', 'signature']) {
+      const controller = new AbortController();
+      const asked: string[] = [];
+      const answer = <T>(what: string, value: T): Promise<T> => {
+        asked.push(what);
+        if (what !== hanging) return Promise.resolve(value);
+        setImmediate(() => {
+          controller.abort(new Error('the reason'));
+        });
+        return new Promise<T>(() => undefined);
+      };
+      const client: GoogleKmsClient = {
+        getPublicKey: () => answer('public key', [{ pem: publicPem }]),
+        asymmetricSign: () => answer('signature', [{}]),
+      };
+      await assert.rejects(
+        certificate.selfSign(root({ key, signal: controller.signal }), { googleKms: () => Promise.resolve(client) }),
+        (error: unknown) => {
+          rejects('ABORTED', /^self-sign certificate: stopped by the caller$/)(error);
+          assert.equal(((error as Error).cause as Error).message, 'the reason');
+          return true;
+        },
+      );
+      assert.equal(asked.at(-1), hanging);
     }
   });
 

@@ -24,7 +24,7 @@ keys on PKCS#11 tokens and in Google Cloud KMS, which node-pki-signer took as `p
    - **Several keys for one URI** - A label can be shared, as by the versions of one KMS key, which libkmsp11 lists
      under one CKA_LABEL. A URI that matches more than one private key is refused, with a message that says to add
      `id`, and never settled by taking the first. openssl does take the first, so `openssl-pkcs11` counts them with
-     `openssl storeutl` where the token gives the public key too (csr.create). Where the caller gives the public key,
+     `openssl storeutl` where the token gives the public key too (csr.create and selfSign). Where the caller gives the public key,
      each signature is verified against it, so another key's is `SIGNATURE_MISMATCH`.
    - **PIN** - It is optional: some modules need no login. Without one, no backend logs in. A token that hides
      its private keys until a login then matches none, and the message says so. PKCS#11 has one login per token for the
@@ -63,7 +63,7 @@ keys on PKCS#11 tokens and in Google Cloud KMS, which node-pki-signer took as `p
      neither asks for a PIN nor counts keys: it failed, or no token matches, and the PIN isn't used. This
      reads the provider's prompt, the only place it says which tokens match, and a test on two tokens fails if that
      changes. It costs one more openssl start for each operation with a PIN, none where the URI has `slot-id`, which
-     names one slot. csr.create asks for the public key and doesn't ask again for its signature. The answer is kept no
+     names one slot. csr.create and selfSign ask for the public key and don't ask again for the signature. The answer is kept no
      longer than that, since tokens can change, so each signature of a key that stays open asks again. Tokens that need
      no login aren't counted: the provider sends them no PIN.
    - **Rule 4 with a key that stays open** - pkcs11 matches the URI again before each new login. When no token matches, or
@@ -82,8 +82,8 @@ keys on PKCS#11 tokens and in Google Cloud KMS, which node-pki-signer took as `p
      into checked values too. A key field left `undefined` is not taken for a token or KMS key.
 4. A key on a token or in KMS can't be read, so `expected: { publicKey, from }` must give the public KeyObject its
    signatures are checked against, and the option it comes from, such as the CA certificate. A PEM key's public key is compared with
-   `expected` once, when it is opened. csr.create has no such option to take it from, so it reads the public key from
-   the token or KMS (ADR 0007 decision 3). selfSign doesn't yet (ADR 0006 decision 10).
+   `expected` once, when it is opened. csr.create and selfSign have no such option to take it from, so they read the
+   public key from the token or KMS (ADR 0007 decision 3).
 5. `sign(data, choice, options)` checks its own arguments too, since a caller may build a choice without
    `chooseSignature`: `data` must be bytes, the scheme and hash must be the schema's (`md5` is refused, and no hash
    can become an openssl option), and the signal is checked with the schema's `checkSignal`.

@@ -34,7 +34,7 @@ export interface GoogleKmsClient {
     /** gax call options: `timeout` is the gRPC deadline in milliseconds */
     options?: { timeout?: number },
   ): Promise<[{ signature?: Uint8Array | string | null }, ...unknown[]]>;
-  /** for csr.create, whose public key comes from KMS */
+  /** for csr.create and selfSign, whose public key comes from KMS */
   getPublicKey(
     request: {
       name: string;

@@ -16,6 +16,7 @@ import { stopIfAborted } from './aborted.ts';
 import type { CaCertificate, CaCertificateInput } from './certificate-inputs.ts';
 import { element, hex, oid, sequence } from './der-writer.ts';
 import { Signer2Error } from './errors.ts';
+import type { ExpectedKey } from './key-kind.ts';
 import { prepareSigningKey, type CheckedSigningKey, type LoadKey } from './key-reference.ts';
 import { children, content as contentOf, readTlv, type Tlv } from './parse/der.ts';
 import { writePublicKey } from './software-key.ts';
@@ -116,6 +117,43 @@ export function publicKeyInfo(step: string, publicKey: KeyObject): PublicKeyInfo
   // node:crypto writes SEQUENCE { AlgorithmIdentifier, BIT STRING }; the bits follow the unused-bits octet
   const [, key] = children(spki, readTlv(spki, 0, spki.length)) as [Tlv, Tlv];
   return { spki, bits: contentOf(spki, key, 0x03).subarray(1) };
+}
+
+/** A key that signs a structure holding its own public key: a CSR, or a self-signed certificate */
+export interface OwnSigner {
+  publicKey: PublicKeyInfo;
+  choice: SignatureChoice;
+  /** the choice's AlgorithmIdentifier, which goes in a certificate's signed part and beside it */
+  algorithm: Uint8Array;
+  load: LoadKey;
+}
+
+const NO_KEY: PublicKeyInfo = { spki: new Uint8Array(), bits: new Uint8Array() };
+
+/**
+ * The key's public key and how it signs. A PEM key is decrypted here. A key on a token or in KMS has its public key read
+ * from there (ADR 0007 decision 3), and `write`, which writes the structure, is called once before that: content that
+ * can't be written never logs in or starts a KMS client.
+ */
+export async function prepareOwnSigner(
+  step: string,
+  key: CheckedSigningKey,
+  signature: SignatureOptions,
+  write: (publicKey: PublicKeyInfo) => void,
+  signal: AbortSignal | undefined,
+): Promise<OwnSigner> {
+  const prepared = prepareSigningKey(step, 'key', key);
+  let { publicKey } = prepared;
+  let expected: ExpectedKey | undefined;
+  if (publicKey === undefined) {
+    write(NO_KEY);
+    expected = await askBackend(step, signal, () => prepared.readPublicKey(signal));
+    ({ publicKey } = expected);
+  }
+  const choice = choose(step, signature, publicKey);
+  const algorithm = algorithmIdentifier(step, choice);
+  const load = prepared.select(choice, expected);
+  return { publicKey: publicKeyInfo(step, publicKey), choice, algorithm, load };
 }
 
 /**

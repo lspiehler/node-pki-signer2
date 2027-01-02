@@ -41,7 +41,7 @@ export interface AzureKeyVaultClient {
     digest: Uint8Array,
     options: { abortSignal: AbortSignal },
   ): Promise<Uint8Array>;
-  /** for csr.create, whose public key comes from the vault */
+  /** for csr.create and selfSign, whose public key comes from the vault */
   getPublicKey(keyId: string, options: { abortSignal: AbortSignal }): Promise<AzureKeyVaultPublicKey>;
 }
 

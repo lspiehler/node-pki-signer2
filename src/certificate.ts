@@ -1,6 +1,5 @@
 // certificate.sign and certificate.selfSign: node-openssl-cert3's options, checks and certificates, the TBSCertificate
 // built in-process and signed by the key's backend (ADR 0006).
-import type { KeyObject } from 'node:crypto';
 import { checkValidity, type CertificateContent, type SignatureOptions, type Subject } from 'node-pki-schema';
 import {
   CONTENT_OPTIONS,
@@ -22,15 +21,15 @@ import {
   type KeyIdentifiers,
 } from './certificate-extensions.ts';
 import { element, integerFromContents, sequence, time } from './der-writer.ts';
-import { Signer2Error, withSigner2Errors } from './errors.ts';
-import { checkSigningKey, prepareSigningKey, type KeySettings, type SignerKeyReference } from './key-reference.ts';
+import { withSigner2Errors } from './errors.ts';
+import { checkSigningKey, type KeySettings, type SignerKeyReference } from './key-reference.ts';
 import {
-  algorithmIdentifier,
-  choose,
   issuedSubject,
   prepareCaSigner,
+  prepareOwnSigner,
   publicKeyInfo,
   signed,
+  type PublicKeyInfo,
 } from './signed-structure.ts';
 
 /** certificate.sign's options: node-openssl-cert3's, with a CA key on any backend signer2 has (ADR 0003) */
@@ -44,7 +43,7 @@ export interface SignOptions extends CertificateContent {
   };
 }
 
-/** certificate.selfSign's options: node-openssl-cert3's. The key is a PEM until signer2 reads public keys from tokens and KMS */
+/** certificate.selfSign's options: node-openssl-cert3's, with a key on any backend signer2 has (ADR 0003) */
 export interface SelfSignOptions extends CertificateContent {
   key: SignerKeyReference;
 }
@@ -81,7 +80,7 @@ interface Parts {
   details: Details;
   /** the CA certificate's subject as it holds it, or 'subject' for a self-signed certificate */
   issuer: Uint8Array | 'subject';
-  subjectKey: KeyObject;
+  publicKey: PublicKeyInfo;
   authority: KeyIdentifiers['authority'];
   algorithm: Uint8Array;
 }
@@ -89,7 +88,7 @@ interface Parts {
 /** The TBSCertificate: everything a refusal can come from is checked here, before the key signs */
 function tbsCertificate(step: string, parts: Parts): Uint8Array {
   const { content, details } = parts;
-  const { spki, bits } = publicKeyInfo(step, parts.subjectKey);
+  const { spki, bits } = parts.publicKey;
   const subject = issuedSubject(step, parts.given, content);
   const extensions = extensionsDer(step, content, { subjectPublicKey: bits, authority: parts.authority });
   return sequence(
@@ -104,6 +103,9 @@ function tbsCertificate(step: string, parts: Parts): Uint8Array {
     ...(extensions === undefined ? [] : [element(0xa3, extensions)]),
   );
 }
+
+/** stands for the signature algorithm while it waits for the public key of a key on a token or in KMS */
+const NO_ALGORITHM = new Uint8Array();
 
 export const certificate: Certificates = {
   // node-openssl-cert3's order of refusals: the options, the CSR's PEM block and the key reference, the content, the CA
@@ -134,7 +136,7 @@ export const certificate: Certificates = {
       given: fields.subject as Subject,
       details,
       issuer: issuer.subject,
-      subjectKey: await csrPublicKey(step, csr),
+      publicKey: publicKeyInfo(step, await csrPublicKey(step, csr)),
       authority: issuer.keyIdentifier,
       algorithm,
     });
@@ -142,37 +144,22 @@ export const certificate: Certificates = {
     return { certificate: await signed(step, { tbs, algorithm, label: 'CERTIFICATE' }, choice, load, signal) };
   }),
 
-  selfSign: withSigner2Errors(async (given: SelfSignOptions, settings: KeySettings = {}) => {
+  // as sign, without a CSR or a CA certificate. The content is written before a key on a token or in KMS is opened for its
+  // public key, as in csr.create
+  selfSign: withSigner2Errors(async (options: SelfSignOptions, settings: KeySettings = {}) => {
     const step = 'self-sign certificate';
-    const fields = checkFields(step, 'options', snapshot(step, given), ['key', ...CONTENT_OPTIONS]);
+    const fields = checkFields(step, 'options', snapshot(step, options), ['key', ...CONTENT_OPTIONS]);
     const key = checkSigningKey(step, 'key', fields.key, settings);
     const content = checkContent(step, fields, 'certificate');
     checkSelfAuthority(step, content.extensions);
     const details = checkDetails(step, fields);
     const signal = fields.signal as AbortSignal | undefined;
     stopIfAborted(step, signal);
-    // a PEM key, decrypted in memory
-    const prepared = prepareSigningKey(step, 'key', key);
-    const { publicKey } = prepared;
-    if (publicKey === undefined) {
-      throw new Signer2Error(
-        'UNSUPPORTED',
-        step,
-        "key is on a PKCS#11 token or in KMS, and node-pki-signer2 can't self-sign a certificate with such a key yet, only make a CSR or sign with it as a CA key; self-sign with a PEM key",
-      );
-    }
-    const choice = choose(step, details.signature, publicKey);
-    const algorithm = algorithmIdentifier(step, choice);
-    const load = prepared.select(choice, undefined);
-    const tbs = tbsCertificate(step, {
-      content,
-      given: fields.subject as Subject,
-      details,
-      issuer: 'subject',
-      subjectKey: publicKey,
-      authority: 'self',
-      algorithm,
-    });
+    const given = fields.subject as Subject;
+    const write = (publicKey: PublicKeyInfo, algorithm: Uint8Array = NO_ALGORITHM) =>
+      tbsCertificate(step, { content, given, details, issuer: 'subject', publicKey, authority: 'self', algorithm });
+    const { publicKey, choice, algorithm, load } = await prepareOwnSigner(step, key, details.signature, write, signal);
+    const tbs = write(publicKey, algorithm);
     return { certificate: await signed(step, { tbs, algorithm, label: 'CERTIFICATE' }, choice, load, signal) };
   }),
 };

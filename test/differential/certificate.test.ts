@@ -53,6 +53,7 @@ import {
   parseCertificate,
   type Backend,
   type KeySettings,
+  type SignerKeyReference,
 } from '../../src/index.ts';
 import { UNPADDED_CIPHERS } from '../../src/parse/openssl-ciphers.ts';
 import { assertAsAsked } from './as-asked.ts';
@@ -5424,6 +5425,25 @@ describe('CA keys on every backend', () => {
       )
     ).certificate;
 
+  /** Fails unless selfSign makes the root cert3 makes with the same key as a PEM, its key identifiers included */
+  async function sameRoot(key: KeyObject, given: SignerKeyReference, settings: KeySettings, signature = {}) {
+    const content = selfSignOptions(
+      {
+        signature,
+        extensions: [
+          { name: 'basicConstraints', ca: true },
+          { name: 'subjectKeyIdentifier' },
+          { name: 'authorityKeyIdentifier' },
+          { name: 'keyUsage', usages: ['keyCertSign', 'cRLSign'] },
+        ],
+      },
+      key,
+    );
+    const reference = await cert3.selfSign(content);
+    const mine = await certificate.selfSign({ ...content, key: given }, settings);
+    assertMatchesReference(reference.certificate, mine.certificate, createPublicKey(key), choiceFor(key, signature));
+  }
+
   test('openssl', { skip: posix ? false : 'openssl takes no PEM key on Windows' }, async () => {
     for (const kind of ['RSA-2048', 'EC-P384', 'ED25519', 'ML-DSA-44', 'RSA-PSS-2048 sha256'] as const) {
       const key = await testKey(kind);
@@ -5470,6 +5490,7 @@ describe('CA keys on every backend', () => {
             createPublicKey(key),
             choiceFor(key, signature),
           );
+          await sameRoot(key, { pkcs11 }, settings, signature);
         }
       });
     }
@@ -5487,6 +5508,11 @@ describe('CA keys on every backend', () => {
     });
     assertMatchesReference(reference.certificate, mine.certificate, createPublicKey(key), choiceFor(key, {}));
     assert.deepEqual(kms.requests, [{ name: keyVersion, digest: 'sha256' }]);
+    // signing with a CA certificate never asks for the public key, and a root needs it
+    assert.deepEqual(kms.read, []);
+    await sameRoot(key, { googleKms: { keyVersion } }, { googleKms: () => Promise.resolve(kms) });
+    assert.deepEqual(kms.read, [keyVersion]);
+    assert.equal(kms.requests.length, 2);
   });
 
   test('azure-key-vault, through the stand-in client', async () => {
@@ -5506,20 +5532,27 @@ describe('CA keys on every backend', () => {
       const choice = choiceFor(key, signature);
       assertMatchesReference(reference.certificate, mine.certificate, createPublicKey(key), choice);
       assert.deepEqual(vault.requests.at(-1), { keyId, algorithm, bytes: 48 });
+      const made = vault.requests.length;
+      await sameRoot(key, { azureKeyVault: { keyId } }, { azureKeyVault: () => Promise.resolve(vault) }, signature);
+      assert.equal(vault.read.at(-1), keyId);
+      assert.equal(vault.requests.length, made + 1);
     }
   });
 
-  test('selfSign with a key on a token or in KMS is UNSUPPORTED until signer2 reads their public keys', async () => {
-    for (const key of [
-      { googleKms: { keyVersion: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1' } },
-      { azureKeyVault: { keyId: `https://v-1.vault.azure.net/keys/ca/${'0'.repeat(32)}` } },
-      { pkcs11: { uri: 'pkcs11:token=t;id=%01;type=private', module: '/usr/lib/softhsm/libsofthsm2.so' } },
-    ]) {
-      await assert.rejects(
-        certificate.selfSign({ ...selfSignOptions(), key }),
-        (error: unknown) =>
-          error instanceof Signer2Error && error.code === 'UNSUPPORTED' && error.message.includes('PEM key'),
-      );
-    }
+  test('a root whose public key the KMS gives is not the key’s: refused, no certificate', async () => {
+    const kms = new FakeGoogleKms();
+    const keyVersion = kms.add(await testKey('RSA-2048'));
+    const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'pem' });
+    const client = {
+      asymmetricSign: kms.asymmetricSign.bind(kms),
+      getPublicKey: () => Promise.resolve([{ pem: other as string }] as [{ pem: string }]),
+    };
+    await assert.rejects(
+      certificate.selfSign(
+        { ...selfSignOptions(), key: { googleKms: { keyVersion } } },
+        { googleKms: () => Promise.resolve(client) },
+      ),
+      (error: unknown) => error instanceof Signer2Error && error.code === 'SIGNATURE_MISMATCH',
+    );
   });
 });

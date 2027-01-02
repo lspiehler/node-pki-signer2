@@ -24,8 +24,8 @@ a request, and needs a credential that is usually made with `@azure/identity`.
    with its `getToken` works. `@azure/keyvault-keys` is an optional peer dependency.
 4. **What it signs:** RSA with PKCS #1 v1.5 and PSS, each with sha256, sha384 and sha512, and ECDSA on P-256 with sha256,
    P-384 with sha384 and P-521 with sha512. All passed the live test. Another hash for a curve is refused with
-   `UNSUPPORTED` and the hash to set, before the client is asked for. Only `csr.create` asks the vault first, for the
-   public key, since it learns the curve from it. The default hash stays sha256 for every key, as in
+   `UNSUPPORTED` and the hash to set, before the client is asked for. Only `csr.create` and `selfSign` ask the vault first,
+   for the public key, since they learn the curve from it. The default hash stays sha256 for every key, as in
    node-openssl-cert3, so a key on P-384 or P-521 needs `signature.hash`.
 5. **The digest is made here,** and one sign request goes out for each signature. Each signature is
    verified, as ADR 0002 says. Given a key identifier, the SDK would read the key before the first signature and from then
@@ -47,7 +47,7 @@ a request, and needs a credential that is usually made with `@azure/identity`.
 ## Consequences
 
 - A CA whose key only its owner's credential may use needs `Microsoft.KeyVault/vaults/keys/sign/action`, and for
-  `csr.create` also `Microsoft.KeyVault/vaults/keys/read`.
+  `csr.create` and `selfSign` also `Microsoft.KeyVault/vaults/keys/read`.
 - `CloudService.factory` is the whole call now, as Google's takes no argument and Azure's does.
 - The stand-in client in the tests answers as Azure does. `test/live/azure-key-vault.test.ts` checks the real service.
 - Keys in an HSM (Premium vaults, `RSA-HSM` and `EC-HSM`) have the same API and are taken. The live test passed with

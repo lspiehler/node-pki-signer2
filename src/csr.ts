@@ -22,17 +22,8 @@ import { stopIfAborted } from './aborted.ts';
 import { extensionsDer } from './certificate-extensions.ts';
 import { hex, integer, oid, sequence, setOf } from './der-writer.ts';
 import { withSigner2Errors } from './errors.ts';
-import type { ExpectedKey } from './key-kind.ts';
-import { checkSigningKey, prepareSigningKey, type KeySettings, type SignerKeyReference } from './key-reference.ts';
-import {
-  algorithmIdentifier,
-  askBackend,
-  choose,
-  issuedSubject,
-  publicKeyInfo,
-  signed,
-  type PublicKeyInfo,
-} from './signed-structure.ts';
+import { checkSigningKey, type KeySettings, type SignerKeyReference } from './key-reference.ts';
+import { issuedSubject, prepareOwnSigner, signed, type PublicKeyInfo } from './signed-structure.ts';
 import { attributeValueDer } from './subject-der.ts';
 
 /** csr.create's options: node-openssl-cert3's, with a key on any backend signer2 has (ADR 0003) */
@@ -109,8 +100,6 @@ function requestInfo(step: string, { content, given, attributes }: Parts, { spki
   return sequence(integer(0), subject, spki, setOf([...texts, ...requested], 0xa0));
 }
 
-const NO_KEY: PublicKeyInfo = { spki: new Uint8Array(), bits: new Uint8Array() };
-
 export const csr: Csrs = {
   // node-openssl-cert3's order of refusals: the options and the key reference, the content, the signature options, the
   // attributes and the signal; then the key, decrypted, and the signature chosen for it; then the content's encoding.
@@ -126,18 +115,9 @@ export const csr: Csrs = {
     const parts = { content, given: fields.subject as Subject, attributes };
     const signal = fields.signal as AbortSignal | undefined;
     stopIfAborted(step, signal);
-    const prepared = prepareSigningKey(step, 'key', key);
-    let { publicKey } = prepared;
-    let expected: ExpectedKey | undefined;
-    if (publicKey === undefined) {
-      requestInfo(step, parts, NO_KEY);
-      expected = await askBackend(step, signal, () => prepared.readPublicKey(signal));
-      ({ publicKey } = expected);
-    }
-    const choice = choose(step, signature, publicKey);
-    const algorithm = algorithmIdentifier(step, choice);
-    const load = prepared.select(choice, expected);
-    const tbs = requestInfo(step, parts, publicKeyInfo(step, publicKey));
+    const write = (publicKey: PublicKeyInfo) => requestInfo(step, parts, publicKey);
+    const { publicKey, choice, algorithm, load } = await prepareOwnSigner(step, key, signature, write, signal);
+    const tbs = write(publicKey);
     return { csr: await signed(step, { tbs, algorithm, label: 'CERTIFICATE REQUEST' }, choice, load, signal) };
   }),
 };
